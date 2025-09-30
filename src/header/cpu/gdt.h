@@ -30,10 +30,18 @@ struct SegmentDescriptor {
     uint16_t segment_low;
     uint16_t base_low;
 
-    // Next 16-bit (Bit 32 to 47)
+    // Next 16-bit (Bit 32 to 64)
     uint8_t base_mid;
     uint8_t type_bit   : 4;
     uint8_t non_system : 1;
+    uint8_t dpl_bit : 2;
+    uint8_t p_bit : 1;
+    uint8_t segment_high : 4;
+    uint8_t avl_bit : 1;
+    uint8_t l_bit : 1;
+    uint8_t db_bit : 1;
+    uint8_t g_bit : 1;
+    uint8_t base_high;
     // TODO : Continue SegmentDescriptor definition
 
 } __attribute__((packed));
