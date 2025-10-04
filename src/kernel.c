@@ -1,15 +1,18 @@
 #include <stdint.h>
 #include "header/cpu/gdt.h"
 #include "header/kernel-entrypoint.h"
-
-// void kernel_setup(void) {
-//     uint32_t a;
-//     uint32_t volatile b = 0x0000BABE;
-//     __asm__("mov $0xCAFE0000, %0" : "=r"(a));
-//     while (1) b += 1;
-// }
+#include "header/idt.h"
+#include "header/interrupt.h"
+#include "header/text/framebuffer.h"
+#include "header/stdlib/string.h"
+#include "header/cpu/portio.h"
 
 void kernel_setup(void) {
     load_gdt(&_gdt_gdtr);
+    pic_remap();
+    initialize_idt();
+    framebuffer_clear();
+    framebuffer_set_cursor(0, 0);
+    __asm__("int $0x4");
     while (1);
 }
