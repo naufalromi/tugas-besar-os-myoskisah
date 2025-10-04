@@ -29,6 +29,9 @@ void kernel_setup(void) {
                 if (col > 0) {
                     col--;
                     framebuffer_write(row, col, ' ', 0x0F, 0);
+                } else if (col == 0 && row > 0){
+                    row--;
+                    col = 80;
                 }
             } else {
                 framebuffer_write(row, col, c, 0xF, 0);
