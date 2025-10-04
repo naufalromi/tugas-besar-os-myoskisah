@@ -32,6 +32,6 @@ void framebuffer_clear(void) {
     int total_cell = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
     for (int i = 0; i < total_cell*2; i+=2) {
         FRAMEBUFFER_MEMORY_OFFSET[i]   = 0x00; 
-        FRAMEBUFFER_MEMORY_OFFSET[i+1] = 0xFF; 
+        FRAMEBUFFER_MEMORY_OFFSET[i+1] = 0x00; 
     }
 }
