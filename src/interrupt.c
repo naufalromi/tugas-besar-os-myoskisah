@@ -43,7 +43,6 @@ void activate_keyboard_interrupt(void) {
 void main_interrupt_handler(struct InterruptFrame frame) {
     switch (frame.int_number) {
         case PIC1_OFFSET + IRQ_KEYBOARD:
-            activate_keyboard_interrupt();
             break;
         default:
             break;
