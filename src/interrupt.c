@@ -1,4 +1,4 @@
-#include "header/interrupt.h"
+#include "header/cpu/interrupt.h"
 #include "header/cpu/portio.h"
 
 void io_wait(void) {
