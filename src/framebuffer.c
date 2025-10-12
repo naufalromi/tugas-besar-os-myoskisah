@@ -5,8 +5,6 @@
 #include "header/stdlib/string.h"
 #include "header/cpu/portio.h"
 
-#define FRAMEBUFFER_WIDTH  80
-#define FRAMEBUFFER_HEIGHT 25
 #define VGA_COMMAND_PORT 0x3D4
 #define VGA_DATA_PORT    0x3D5
 
