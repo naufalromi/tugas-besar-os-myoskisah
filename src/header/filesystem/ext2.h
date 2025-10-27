@@ -368,7 +368,7 @@ int8_t delete(struct EXT2DriverRequest request);
 
 /* =============================== MEMORY ==========================================*/
 
-uint32_t ext2_new_block(uint32_t preferred_bgd);
+uint32_t allocate_block(uint32_t preferred_bgd);
 
 /**
  * @brief get a free inode from the disk, assuming it is always
