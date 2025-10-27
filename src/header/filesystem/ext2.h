@@ -1,10 +1,12 @@
 #ifndef _EXT2_H
 #define _EXT2_H
 
-#include "disk.h"
+#include "../driver/disk.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+// #include "../stdlib/stdtype.h" what is this for???
+
 
 /* -- IF2130 File System constants -- */
 #define BOOT_SECTOR 0 // legacy from FAT32 filesystem IF2130 OS
@@ -214,6 +216,32 @@ struct EXT2DirectoryEntry
 }__attribute__((packed));
 
 /**
+ * Write a structure to disk at a specified logical block address (LBA).
+ * This function wraps memset(), memcpy(), and write_blocks() to simplify
+ * writing structured data (such as EXT2Superblock) safely to disk.
+ *
+ * @param src   Pointer to the source structure to be written into disk. The size of the structure must not exceed BLOCK_SIZE.
+ * @param lba   Logical block address (LBA) where the structure will be written. The address uses LBA addressing, starting from 0.
+ * @param size  Size of the structure in bytes (e.g., sizeof(struct EXT2Superblock)).
+ *
+ * @return true if the structure is successfully written; false if the size exceeds BLOCK_SIZE.
+ */
+bool write_to_disk(const void *src, uint32_t lba, size_t size);
+
+/**
+ * Read a structure from disk at a specified logical block address (LBA).
+ * This function wraps read_blocks() and memcpy() to simplify reading structured
+ * data (such as EXT2Superblock) directly into memory.
+ *
+ * @param dest                  Pointer to the destination structure where data will be stored. The structure must have enough space for the read data.
+ * @param logical_block_address Logical block address (LBA) to read from. Uses LBA addressing.
+ * @param size                  Size of the structure in bytes (e.g., sizeof(struct EXT2Superblock)).
+ *
+ * @return true if the structure is successfully read; false if the size exceeds BLOCK_SIZE.
+ */
+bool read_from_disk(void *dest,  uint32_t logical_block_address, size_t size);
+
+/**
  *  REGULAR function
  */
 
@@ -339,6 +367,8 @@ int8_t write(struct EXT2DriverRequest *request);
 int8_t delete(struct EXT2DriverRequest request);
 
 /* =============================== MEMORY ==========================================*/
+
+uint32_t ext2_new_block(uint32_t preferred_bgd);
 
 /**
  * @brief get a free inode from the disk, assuming it is always

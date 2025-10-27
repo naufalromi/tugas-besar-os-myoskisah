@@ -44,8 +44,6 @@ void main_interrupt_handler(struct InterruptFrame frame) {
     switch (frame.int_number) {
         case PIC1_OFFSET + IRQ_KEYBOARD:
             keyboard_isr();
-            keyboard_state_deactivate();
-            pic_ack(IRQ_KEYBOARD);
             break;
         default:
             break;
