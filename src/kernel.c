@@ -9,6 +9,8 @@
 #include "header/text/framebuffer.h"
 #include "header/driver/keyboard.h"
 #include "header/driver/disk.h"
+#include "header/filesystem/ext2.h"
+#include "header/text/kprintf.h"
 
 void kernel_setup(void) {
     load_gdt(&_gdt_gdtr);
@@ -20,10 +22,33 @@ void kernel_setup(void) {
     framebuffer_set_cursor(0, 0);
     __asm__("int $0x4");
 
-    struct BlockBuffer b;
-    for (int i = 0; i < 512; i++) b.buf[i] = i % 16;
-    write_blocks(&b, 17, 1);
-    while (true);
+    initialize_filesystem_ext2();
+    kprintf("Kernel initialized!\n");
+
+    struct EXT2DriverRequest wreq = {
+        .buf = "abc",
+        .name = "file1",
+        .name_len = 5,
+        .parent_inode = 1,
+        .buffer_size = 4,
+        .is_directory = false
+    };
+
+    int8_t wres = write(&wreq);
+    kprintf("write() = %d\n", wres);
+
+    char buf[16] = {0};
+    struct EXT2DriverRequest rreq = {
+        .buf = buf,
+        .name = "file1",
+        .name_len = 5,
+        .parent_inode = 1,
+        .buffer_size = sizeof(buf),
+        .is_directory = false
+    };
+
+    int8_t rres = read(rreq);
+    kprintf("read() = %d, content = '%s'\n", rres, buf);
 
     // int row = 0, col = 0;
     // keyboard_state_activate();

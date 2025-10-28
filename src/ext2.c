@@ -163,7 +163,7 @@ void create_ext2(void){
 
     uint8_t inode_bitmap[BLOCK_SIZE];
     memset(&inode_bitmap,0,sizeof(block_bitmap));
-    block_bitmap[0]=0x03; // inode 1 utk reserve, inode 2 utk root
+    inode_bitmap[0]=0x03; // inode 1 utk reserve, inode 2 utk root
     if(!write_to_disk(inode_bitmap, 4, sizeof(inode_bitmap))) return;
 
     struct EXT2InodeTable inode_table;
