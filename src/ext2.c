@@ -541,6 +541,7 @@ int8_t write(struct EXT2DriverRequest *request){
 int8_t delete(struct EXT2DriverRequest request){
     struct EXT2Inode directory;
     struct EXT2Inode file;
+    struct EXT2InodeTable inode_table;
     struct EXT2DirectoryEntry *entry;
     uint32_t target_inode_num = 0;
     bool found_target_flag = false;
@@ -548,22 +549,19 @@ int8_t delete(struct EXT2DriverRequest request){
     if (request.parent_inode == 0) return 3;
     uint32_t bgd_index = inode_to_bgd(request.parent_inode);
     uint32_t local_index = inode_to_local(request.parent_inode);
-    uint32_t inode_table_start_block = bgd_table.table[bgd_index].bg_inode_table;
-    uint32_t inode_block_offset = local_index / INODES_PER_TABLE;
-    uint32_t inode_block = inode_table_start_block + inode_block_offset;
-    uint32_t offset = (local_index % INODES_PER_TABLE) * INODE_SIZE;
-    uint8_t inode_table_block[BLOCK_SIZE];
-    read_blocks(inode_table_block,inode_block,1);
-    memcpy(&directory, inode_table_block + offset, INODE_SIZE);
+    uint32_t inode_table_lba = bgd_table.table[bgd_index].bg_inode_table;
+    memset(&inode_table, 0, sizeof(inode_table));
+    if (!read_from_disk(&inode_table, inode_table_lba, sizeof(inode_table))) return -1;
+    memcpy(&directory, &inode_table.table[local_index], INODE_SIZE);
     if ((directory.i_mode == 0) || !(directory.i_mode & EXT2_S_IFDIR)) return 3;
 
     for (int i = 0; i < 12 && directory.i_block[i] != 0 && !found_target_flag; i++) {
-    uint32_t block_addr = directory.i_block[i];
-    uint8_t buffer[BLOCK_SIZE];
-    read_blocks(buffer, block_addr, 1);
+        uint32_t block_addr = directory.i_block[i];
+        uint8_t buffer[BLOCK_SIZE];
+        read_blocks(buffer, block_addr, 1);
 
-    uint32_t offset = 0;
-    entry = (struct EXT2DirectoryEntry *)buffer;
+        uint32_t offset = 0;
+        entry = (struct EXT2DirectoryEntry *)buffer;
 
         while (offset < BLOCK_SIZE && entry->rec_len != 0) {
             if (entry->rec_len < sizeof(struct EXT2DirectoryEntry) ||
@@ -592,7 +590,6 @@ int8_t delete(struct EXT2DriverRequest request){
             offset += entry->rec_len;
             entry = (struct EXT2DirectoryEntry *)((uint8_t *)entry + entry->rec_len);
         }
-
         if (found_target_flag) break;
     }
     
@@ -600,12 +597,10 @@ int8_t delete(struct EXT2DriverRequest request){
 
     bgd_index = inode_to_bgd(target_inode_num);
     local_index = inode_to_local(target_inode_num);
-    inode_table_start_block = bgd_table.table[bgd_index].bg_inode_table;
-    inode_block_offset = local_index / INODES_PER_TABLE;
-    inode_block = inode_table_start_block + inode_block_offset;
-    offset = (local_index % INODES_PER_TABLE) * INODE_SIZE;
-    read_blocks(inode_table_block,inode_block,1);
-    memcpy(&file, inode_table_block + offset, INODE_SIZE);
+    inode_table_lba = bgd_table.table[bgd_index].bg_inode_table;
+    memset(&inode_table, 0, sizeof(inode_table));
+    if (!read_from_disk(&inode_table, inode_table_lba, sizeof(inode_table))) return -1;
+    memcpy(&file, &inode_table.table[local_index], INODE_SIZE);
 
     deallocate_blocks(&file, file.i_blocks);
     deallocate_node(target_inode_num);
@@ -724,8 +719,10 @@ void deallocate_node(uint32_t inode){
     if(!read_from_disk(&current_inode, inode_table_lba, INODE_SIZE)) return;
     memset(&current_inode, 0, INODE_SIZE);
     if(!write_to_disk(&current_inode, inode_table_lba, INODE_SIZE)) return;
+    sync_node(&current_inode, inode);   
 
     uint32_t bitmap_addr = bgd_table.table[bgd_index].bg_inode_bitmap;
+    read_blocks(&inode_bitmap, bitmap_addr, 1);
     uint32_t byte_offset = local_index / 8;
     uint32_t bit_offset = local_index % 8;
     inode_bitmap.buf[byte_offset] &= ~(1 << bit_offset);

@@ -50,6 +50,18 @@ void kernel_setup(void) {
     int8_t rres = read(rreq);
     kprintf("read() = %d, content = '%s'\n", rres, buf);
 
+    struct EXT2DriverRequest dreq = {
+        .buf = buf,
+        .name = "file1",
+        .name_len = 5,
+        .parent_inode = 1,
+        .buffer_size = sizeof(buf),
+        .is_directory = false
+    };
+
+    int8_t dres = delete(dreq);
+    kprintf("delete() = %d", dres);
+
     // int row = 0, col = 0;
     // keyboard_state_activate();
     // while (true) {
