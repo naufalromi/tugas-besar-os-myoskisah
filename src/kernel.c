@@ -25,37 +25,41 @@ void kernel_setup(void) {
     initialize_filesystem_ext2();
     kprintf("Kernel initialized!\n");
 
+    char buffer[7000];
+    char readbuf[7000];
+    memset(&buffer, 'A', sizeof(buffer));
+    memset(&readbuf, 0, sizeof(readbuf));
+
     struct EXT2DriverRequest wreq = {
-        .buf = "abc",
-        .name = "file1",
-        .name_len = 5,
+        .buf = buffer,
+        .name = "file",
+        .name_len = 4,
         .parent_inode = 1,
-        .buffer_size = 4,
+        .buffer_size = sizeof(buffer),
         .is_directory = false
     };
 
     int8_t wres = write(&wreq);
     kprintf("write() = %d\n", wres);
 
-    char buf[16] = {0};
     struct EXT2DriverRequest rreq = {
-        .buf = buf,
-        .name = "file1",
-        .name_len = 5,
+        .buf = readbuf,
+        .name = "file",
+        .name_len = 4,
         .parent_inode = 1,
-        .buffer_size = sizeof(buf),
+        .buffer_size = sizeof(readbuf),
         .is_directory = false
     };
 
     int8_t rres = read(rreq);
-    kprintf("read() = %d, content = '%s'\n", rres, buf);
+    kprintf("read() = %d\n", rres);
 
     struct EXT2DriverRequest dreq = {
-        .buf = buf,
-        .name = "file1",
-        .name_len = 5,
+        .buf = readbuf,
+        .name = "file",
+        .name_len = 4,
         .parent_inode = 1,
-        .buffer_size = sizeof(buf),
+        .buffer_size = sizeof(readbuf),
         .is_directory = false
     };
 

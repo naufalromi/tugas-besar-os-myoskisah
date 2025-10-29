@@ -735,28 +735,23 @@ void deallocate_node(uint32_t inode){
 
 void deallocate_blocks(void *loc, uint32_t blocks){
     uint32_t *inode_pointers = (uint32_t*)loc;
-    struct BlockBuffer current_bitmap;
+    struct BlockBuffer bitmap;
     uint32_t last_bgd_index = 0;
     bool bgd_loaded = false;
+
+    memset(&bitmap, 0, sizeof(bitmap));
     
     for(int i = 0; i < 12 && blocks > 0; i++){
         if(inode_pointers[i] == 0) continue;
-        deallocate_block(&inode_pointers[i], 1, &current_bitmap, 1, &last_bgd_index, bgd_loaded);
+        deallocate_block(&inode_pointers[i], 1, &bitmap, 1, &last_bgd_index, bgd_loaded);
         blocks--;
-        inode_pointers[i] = 0;
         bgd_loaded = true;
     }
 
     for(int i = 12; i < 15; i++){
         if(inode_pointers[i] == 0) continue;
         uint32_t depth = i-10;
-        deallocate_block(&inode_pointers[i], blocks, &current_bitmap, depth, &last_bgd_index, bgd_loaded);
-        bgd_loaded = true;
-    }
-
-    if (bgd_loaded) {
-        uint32_t last_bitmap_addr = bgd_table.table[last_bgd_index].bg_block_bitmap;
-        write_blocks(&current_bitmap, last_bitmap_addr, 1);
+        deallocate_block(&inode_pointers[i], 1, &bitmap, depth, &last_bgd_index, bgd_loaded);
     }
 }
 
@@ -768,47 +763,43 @@ uint32_t deallocate_block(
     uint32_t *last_bgd, 
     bool bgd_loaded)
 {
-    uint32_t next_level_addresses[BLOCK_SIZE/sizeof(uint32_t)];
+    for(uint32_t i = 0; i < blocks; i++){
+        if (locations[i] == 0) continue;
 
-    for (uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)) && blocks > 0; i++) {
-        uint32_t block_addr = locations[i];
-        if (block_addr == 0) continue;
-
-        uint32_t current_bgd_index = block_addr/BLOCKS_PER_GROUP;
-
-        if (bgd_loaded && current_bgd_index != *last_bgd) {
-            uint32_t old_bitmap_addr = bgd_table.table[*last_bgd].bg_block_bitmap;
-            write_blocks(bitmap, old_bitmap_addr, 1);
-
-            uint32_t new_bitmap_addr = bgd_table.table[current_bgd_index].bg_block_bitmap;
-            read_blocks(bitmap, new_bitmap_addr, 1);
-
-            *last_bgd = current_bgd_index;
-        } else if (!bgd_loaded) {
-            uint32_t bitmap_addr = bgd_table.table[current_bgd_index].bg_block_bitmap;
-            read_blocks(bitmap, bitmap_addr, 1);
-            *last_bgd = current_bgd_index;
-            bgd_loaded = true;
-        }
-        
         if (depth > 1) {
-            read_blocks(next_level_addresses, block_addr, 1);
+            uint32_t indirect_block[BLOCK_ADDRESS_PER_BLOCK];
+            if(!read_from_disk(&indirect_block, locations[i], sizeof(indirect_block))) return -1;
+            *last_bgd = deallocate_block(
+                            indirect_block,
+                            BLOCK_ADDRESS_PER_BLOCK,
+                            bitmap,
+                            depth-1,
+                            last_bgd,
+                            bgd_loaded
+                        );
+        }
 
-            *last_bgd = deallocate_block(next_level_addresses, blocks, bitmap, depth - 1, last_bgd, bgd_loaded);
-        } 
-        
-        uint32_t local_block_index = block_addr % BLOCKS_PER_GROUP;
-        uint32_t byte_offset = local_block_index / 8;
-        uint32_t bit_offset = local_block_index % 8;
-        uint8_t mask = ~(1 << bit_offset);
-        bitmap->buf[byte_offset] &= mask;
-        
-        locations[i] = 0; 
-        blocks--;
-        
-        superblock.s_free_blocks_count++;
-        bgd_table.table[*last_bgd].bg_free_blocks_count++;
+        uint32_t bgd_index = locations[i] / BLOCKS_PER_GROUP;
+        uint32_t local_index = locations[i] % BLOCKS_PER_GROUP;
+
+        if (!bgd_loaded || (bgd_index != *last_bgd)) {
+            read_blocks(bitmap, bgd_table.table[bgd_index].bg_block_bitmap, 1);
+            bgd_loaded = true;
+            *last_bgd = bgd_index;
+        }
+
+        uint32_t byte_offset = local_index / 8;
+        uint32_t bit_offset = local_index % 8;
+        bitmap->buf[byte_offset] &= ~(1 << bit_offset);
+
+        bgd_table.table[bgd_index].bg_free_blocks_count--;
+        superblock.s_free_blocks_count--;
+
+        write_blocks(bitmap, bgd_table.table[bgd_index].bg_block_bitmap, 1);
+
+        locations[i] = 0;
     }
+
     return *last_bgd;
 }
 
@@ -818,60 +809,58 @@ void allocate_node_blocks(void *ptr, struct EXT2Inode *node, uint32_t prefered_b
     uint32_t *data = (uint32_t *)ptr;
     uint32_t block_address;
 
+    // direct
     for(int i = 0; i < 12 && blocks_allocated < blocks_to_allocate; i++){
         block_address = allocate_block(prefered_bgd);
         node->i_block[i] = block_address;
-        write_blocks(data, block_address, 1);
+        if(!write_to_disk(data, block_address, BLOCK_SIZE)) return;
         data += BLOCK_SIZE/sizeof(uint32_t);
         blocks_allocated++;
     }
 
-    if (blocks_allocated == blocks_to_allocate) {
-        return;
-    }
+    if (blocks_allocated == blocks_to_allocate) return;
 
+    // single-indirect
     if (node->i_block[12] == 0) node->i_block[12] = allocate_block(prefered_bgd);
-    uint32_t single_indirect_block[BLOCK_SIZE/sizeof(uint32_t)];
-    read_blocks(single_indirect_block, node->i_block[12], 1);
+    uint32_t single_indirect_block[BLOCK_ADDRESS_PER_BLOCK];
+    if(!read_from_disk(&single_indirect_block, node->i_block[12], sizeof(single_indirect_block))) return;
 
-    for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)) && blocks_allocated < blocks_to_allocate; i++){
+    for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; i++){
         block_address = allocate_block(prefered_bgd);
         single_indirect_block[i] = block_address;
-        write_blocks(data, block_address, 1);   
+        if(!write_to_disk(data, block_address, BLOCK_SIZE)) return;  
         data += BLOCK_SIZE/sizeof(uint32_t);
         blocks_allocated++;
     }
 
-    write_blocks(single_indirect_block, node->i_block[12], 1);
+    if(!write_to_disk(&single_indirect_block, node->i_block[12], sizeof(single_indirect_block))) return;
 
-    if (blocks_allocated == blocks_to_allocate) {
-        return;
-    }
+    if (blocks_allocated == blocks_to_allocate) return;
 
+    // double-indirect
     if (node->i_block[13] == 0) node->i_block[13] = allocate_block(prefered_bgd);
-    uint32_t double_indirect_block[BLOCK_SIZE/sizeof(uint32_t)];
-    read_blocks(double_indirect_block, node->i_block[13], 1);
+    uint32_t double_indirect_block[BLOCK_ADDRESS_PER_BLOCK];
+    if(!read_from_disk(&double_indirect_block, node->i_block[13], sizeof(double_indirect_block))) return;
 
-    for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)) && blocks_allocated < blocks_to_allocate; i++){
+    for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; i++){
         block_address = allocate_block(prefered_bgd);
-        if (double_indirect_block[i] == 0) {
-            double_indirect_block[i] = allocate_block(prefered_bgd);
-        }
-        uint32_t current_single_indirect[BLOCK_SIZE/sizeof(uint32_t)];
-        read_blocks(current_single_indirect, double_indirect_block[i], 1);
+        if (double_indirect_block[i] == 0) double_indirect_block[i] = allocate_block(prefered_bgd);
+        uint32_t current_single_indirect[BLOCK_ADDRESS_PER_BLOCK];
+        if(!read_from_disk(&current_single_indirect, double_indirect_block[i], sizeof(current_single_indirect))) return;
 
-        for(uint32_t j = 0; j < (BLOCK_SIZE/sizeof(uint32_t)) && blocks_allocated < blocks_to_allocate; j++){
+        for(uint32_t j = 0; j < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; j++){
             if (current_single_indirect[j] != 0) continue; 
             uint32_t new_block_addr = allocate_block(prefered_bgd);
             current_single_indirect[j] = new_block_addr;
-            write_blocks(data, new_block_addr, 1);
-            data += BLOCK_SIZE / sizeof(uint32_t);
+            if(!write_to_disk(data, block_address, BLOCK_SIZE)) return;
+            data += BLOCK_ADDRESS_PER_BLOCK;
             blocks_allocated++;
         }
 
-        write_blocks(current_single_indirect, double_indirect_block[i], 1);
+        if(!write_to_disk(&current_single_indirect, double_indirect_block[i], sizeof(current_single_indirect))) return;
     }
-    write_blocks(double_indirect_block, node->i_block[13], 1);
+
+    if(!write_to_disk(&double_indirect_block, node->i_block[13], sizeof(double_indirect_block))) return;
 }
 
 void sync_node(struct EXT2Inode *node, uint32_t inode){

@@ -19,6 +19,7 @@
 #define INODES_TABLE_BLOCK_COUNT 16u 
 #define INODES_PER_GROUP (INODES_PER_TABLE * INODES_TABLE_BLOCK_COUNT) // number of inodes per group
 #define INODE_TABLE_SIZE INODES_TABLE_BLOCK_COUNT*BLOCK_SIZE // in bytes
+#define BLOCK_ADDRESS_PER_BLOCK BLOCK_SIZE/sizeof(uint32_t) // how many block address can indirect block contain
 
 
 /**
