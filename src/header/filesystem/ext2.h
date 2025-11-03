@@ -339,6 +339,14 @@ bool is_directory_empty(uint32_t inode);
 /* =============================== CRUD FUNC ======================================== */
 
 /**
+ * @brief find target file from EXT2DriverRequest
+ * @param directory inode of parent directory
+ * @param request EXT2DriverRequest to check the file
+ * @return Find: target inode number, Didn't find: 0
+ */
+uint32_t find_target_inode(struct EXT2Inode directory, struct EXT2DriverRequest *request);
+
+/**
  * @brief EXT2 Folder / Directory read
  * @param request buf point to struct EXT2 Directory
  * @return Error code: 0 success - 1 not a folder - 2 not found - 3 parent folder invalid - -1 unknown
@@ -352,13 +360,28 @@ int8_t read_directory(struct EXT2DriverRequest *prequest);
  */
 int8_t read(struct EXT2DriverRequest request);
 
+
+/**
+ * @brief write EXT2DirectoryEntry of target in parent directory
+ * @param block_number address of block that may fit the EXT2DirectoryEntry
+ * @param request EXT2DriverRequest
+ * @param new_inode_number new inode number for new file/directory
+ * @return Error code: 0 success -1 failed
+ */
+int8_t write_directory(uint32_t block_number, struct EXT2DriverRequest *request, uint32_t new_inode_number);
+
 /**
  * @brief EXT2 write, write a file or a folder to file system
- *
  * @param All attribute will be used for write except is_dir, buffer_size == 0 then create a folder / directory. It is possible that exist file with name same as a folder
  * @return Error code: 0 success - 1 file/folder already exist - 2 invalid parent folder - -1 unknown
  */
 int8_t write(struct EXT2DriverRequest *request);
+
+/** @brief  delete EXTDirectoryEntry of target in parent directory
+ *  @param  block_address address of block that found
+ *  @return Error code: 0 success -1 failed
+*/ 
+int8_t delete_directory(uint32_t block_address, struct EXT2DriverRequest *request);
 
 /**
  * @brief EXT2 delete, delete a file or empty directory in file system
