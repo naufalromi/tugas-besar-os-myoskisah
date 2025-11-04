@@ -363,13 +363,35 @@ uint32_t find_target_inode(struct EXT2Inode directory, struct EXT2DriverRequest 
     }
 }
 
+uint32_t read_dir_to_buffer(uint32_t block_address, struct EXT2DriverRequest *request){
+    struct BlockBuffer buffer;
+    struct EXT2DirectoryEntry *entry;
+    uint8_t *buf_ptr = request->buf;  
+    uint32_t offset = 0;
+    uint32_t total_bytes = 0;
+
+    memset(&buffer, 0, BLOCK_SIZE);
+    read_blocks(&buffer, block_address, 1);
+    entry = get_directory_entry(&buffer, offset);
+
+    while (offset < BLOCK_SIZE){
+        if (entry->inode != 0) {
+            if (total_bytes + entry->rec_len > request->buffer_size) break;
+            memcpy(buf_ptr, entry, entry->rec_len);
+            buf_ptr += entry->rec_len;
+            total_bytes += entry->rec_len;
+        }
+        offset += entry->rec_len;
+        entry = get_next_directory_entry(entry);
+    }
+
+    return total_bytes;
+}
+
 int8_t read_directory(struct EXT2DriverRequest *prequest){
+    struct EXT2Inode parent;
     struct EXT2Inode directory;
     struct EXT2InodeTable inode_table;
-    struct EXT2DirectoryEntry *entry;
-    uint32_t bytes_written = 0;
-    struct BlockBuffer buffer;
-    bool buffer_full = false;
 
     if (prequest->parent_inode == 0) return 3;
     uint32_t bgd_index = inode_to_bgd(prequest->parent_inode);
@@ -377,43 +399,74 @@ int8_t read_directory(struct EXT2DriverRequest *prequest){
     uint32_t inode_table_lba = bgd_table.table[bgd_index].bg_inode_table;
     memset(&inode_table, 0, INODE_TABLE_SIZE);
     if(!read_from_disk(&inode_table, inode_table_lba, INODE_TABLE_SIZE)) return -1;
-    memcpy(&directory, &inode_table.table[local_index], INODE_SIZE);
-    if (directory.i_mode == 0) return 3;
+    memcpy(&parent, &inode_table.table[local_index], INODE_SIZE);
+    if (parent.i_mode == 0) return 3;
 
-    if (directory.i_mode != EXT2_S_IFDIR) return 1;
+    if (parent.i_mode != EXT2_S_IFDIR) return 1;
 
-    for(int i = 0; i < 12 && directory.i_block[i] != 0 && !buffer_full; i++){
-        uint32_t block_address = directory.i_block[i];
-        read_blocks(&buffer, block_address, 1); 
-        uint32_t offset = 0;
-        entry = get_directory_entry(&buffer, offset);
+    uint32_t target_inode_num = find_target_inode(parent, prequest);
 
-        while (offset < BLOCK_SIZE && entry->rec_len != 0){
-            uint32_t entry_total_size = entry->rec_len;
-            if (bytes_written + entry_total_size > prequest->buffer_size){
-                buffer_full = true;
-                break;
-            }
+    if (target_inode_num == 0) return 2;
 
-            if (entry->inode != 0){
-                char *entry_name_source = (char *)entry + sizeof(struct EXT2DirectoryEntry);
-                bool is_system_entry = 
-                    (entry->name_len == 1 && entry_name_source[0] == '.') || 
-                    (entry->name_len == 2 && entry_name_source[0] == '.' && entry_name_source[1] == '.');
-                if (!is_system_entry) {
-                    uint16_t total_size = entry->rec_len;
-                    memcpy(prequest->buf, entry, total_size);
-                    prequest->buf += total_size;
-                    bytes_written += total_size;
-                }
-            }
-            if (offset + entry->rec_len > BLOCK_SIZE) return 2;
-            offset += entry->rec_len;
-            entry = (struct EXT2DirectoryEntry *)((uint8_t *)entry + entry->rec_len);
-        }
-        if (buffer_full) break;
+    bgd_index = inode_to_bgd(target_inode_num);
+    local_index = inode_to_local(target_inode_num);
+    inode_table_lba = bgd_table.table[bgd_index].bg_inode_table;
+    memset(&inode_table, 0, sizeof(inode_table));
+    if(!read_from_disk(&inode_table, inode_table_lba, sizeof(inode_table))) return -1;
+    memcpy(&directory, &inode_table.table[local_index], sizeof(directory));
+    
+    if (directory.i_mode == 0) return -1;
+
+    if (directory.i_mode & EXT2_FT_REG_FILE) return 1;
+
+    uint32_t read_bytes;
+    uint32_t block_address;
+    uint32_t bytes_remaining = directory.i_size;
+
+    // direct
+    for (uint32_t i = 0; i < 12  && directory.i_block[i] != 0 && bytes_remaining > 0; i++){
+        block_address = directory.i_block[i];
+        read_bytes = read_dir_to_buffer(block_address, prequest);
+        prequest->buf += read_bytes;
+        bytes_remaining -= read_bytes;
     }
-    return 0;
+
+    // single indirect
+    if (bytes_remaining > 0 && directory.i_block[12] != 0) {
+        uint32_t direct[BLOCK_ADDRESS_PER_BLOCK];
+        memset(&direct, 0, BLOCK_SIZE);
+        read_blocks(&direct, directory.i_block[12], 1);
+        for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && direct[i] != 0 && bytes_remaining > 0; i++){
+            block_address = direct[i];
+            read_bytes = read_dir_to_buffer(block_address, prequest);
+            prequest->buf += read_bytes;
+            bytes_remaining -= read_bytes;           
+        }
+    }
+
+    // double indirect
+    if (bytes_remaining > 0 && directory.i_block[12] != 0) {
+        uint32_t indirect[BLOCK_ADDRESS_PER_BLOCK];
+        memset(&indirect, 0, BLOCK_SIZE);
+        read_blocks(&indirect, directory.i_block[13], 1);
+        for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && indirect[i] != 0 && bytes_remaining > 0; i++){
+            uint32_t direct[BLOCK_ADDRESS_PER_BLOCK];
+            memset(&direct, 0, BLOCK_SIZE);
+            read_blocks(&direct, indirect[i], 1);
+            for(uint32_t j = 0; j < BLOCK_ADDRESS_PER_BLOCK; j++){
+                block_address = direct[j];
+                read_bytes = read_dir_to_buffer(block_address, prequest);
+                prequest->buf += read_bytes;
+                bytes_remaining -= read_bytes;
+            }
+        }
+    }
+
+    if (bytes_remaining > 0) {
+        return -1;
+    } else {
+        return 0;
+    }
 }
 
 int8_t read(struct EXT2DriverRequest request){
@@ -444,7 +497,7 @@ int8_t read(struct EXT2DriverRequest request){
     
     if (file.i_mode == 0) return -1;
 
-    if (file.i_mode & EXT2_FT_DIR) return 1;
+    if (file.i_mode == EXT2_FT_DIR) return 1;
 
     if (file.i_size > request.buffer_size) return 2;
 
@@ -452,44 +505,30 @@ int8_t read(struct EXT2DriverRequest request){
     uint32_t bytes_remaining = file.i_size;
     uint32_t level_1_addrs[BLOCK_ADDRESS_PER_BLOCK];
     uint32_t level_2_addrs[BLOCK_ADDRESS_PER_BLOCK];
-    uint32_t level_3_addrs[BLOCK_ADDRESS_PER_BLOCK];
     uint32_t block_address;
 
-    //direct block
+    //direct
     for(int i = 0; i < 12; i++){
         block_address = file.i_block[i];
         if (block_address == 0 || bytes_remaining == 0) break;
         uint32_t bytes_to_copy = (bytes_remaining > BLOCK_SIZE) ? BLOCK_SIZE : bytes_remaining;
+        memset(&buffer, 0, BLOCK_SIZE);
         read_blocks(&buffer, block_address, 1);
         memcpy((uint8_t*)request.buf+total_read, &buffer, bytes_to_copy);
         total_read += bytes_to_copy;
         bytes_remaining -= bytes_to_copy;
     }
 
-    //single-indirect block
-    block_address = file.i_block[12];
-    read_blocks(level_1_addrs, block_address, 1);
-    for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)); i++){
-        block_address = level_1_addrs[i];
-        if (block_address == 0 || bytes_remaining == 0) break;
-        uint32_t bytes_to_copy = (bytes_remaining > BLOCK_SIZE) ? BLOCK_SIZE : bytes_remaining;
-        read_blocks(&buffer, block_address, 1);
-        memcpy((uint8_t*)request.buf+total_read, &buffer, bytes_to_copy);
-        total_read += bytes_to_copy;
-        bytes_remaining -= bytes_to_copy;
-    }
-
-    //double-indirect block
-    block_address = file.i_block[13];
-    read_blocks(level_2_addrs, block_address, 1);
-    for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)); i++){
-        block_address = level_2_addrs[i];
-        if (block_address == 0 || bytes_remaining == 0) break;
+    //single indirect
+    if(bytes_remaining){
+        block_address = file.i_block[12];
+        memset(&level_1_addrs, 0, sizeof(level_1_addrs));
         read_blocks(level_1_addrs, block_address, 1);
-        for(uint32_t j = 0; j < (BLOCK_SIZE/sizeof(uint32_t)); j++){
-            block_address = level_1_addrs[j];
+        for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)); i++){
+            block_address = level_1_addrs[i];
             if (block_address == 0 || bytes_remaining == 0) break;
             uint32_t bytes_to_copy = (bytes_remaining > BLOCK_SIZE) ? BLOCK_SIZE : bytes_remaining;
+            memset(&buffer, 0, BLOCK_SIZE);
             read_blocks(&buffer, block_address, 1);
             memcpy((uint8_t*)request.buf+total_read, &buffer, bytes_to_copy);
             total_read += bytes_to_copy;
@@ -497,21 +536,21 @@ int8_t read(struct EXT2DriverRequest request){
         }
     }
 
-    //triple-indirect block
-    block_address = file.i_block[14];
-    read_blocks(level_3_addrs, block_address, 1);
-    for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)); i++){
-        block_address = level_3_addrs[i];
-        if (block_address == 0 || bytes_remaining == 0) break;
+    //double indirect
+    if(bytes_remaining){
+        block_address = file.i_block[13];
+        memset(&level_2_addrs, 0, sizeof(level_2_addrs));
         read_blocks(level_2_addrs, block_address, 1);
-        for(uint32_t j = 0; j < (BLOCK_SIZE/sizeof(uint32_t)); j++){
-            block_address = level_2_addrs[j];
+        for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)); i++){
+            block_address = level_2_addrs[i];
             if (block_address == 0 || bytes_remaining == 0) break;
+            memset(&level_1_addrs, 0, sizeof(level_1_addrs));
             read_blocks(level_1_addrs, block_address, 1);
-            for(uint32_t k = 0; k < (BLOCK_SIZE/sizeof(uint32_t)); k++){
-                block_address = level_1_addrs[k];
+            for(uint32_t j = 0; j < (BLOCK_SIZE/sizeof(uint32_t)); j++){
+                block_address = level_1_addrs[j];
                 if (block_address == 0 || bytes_remaining == 0) break;
                 uint32_t bytes_to_copy = (bytes_remaining > BLOCK_SIZE) ? BLOCK_SIZE : bytes_remaining;
+                memset(&buffer, 0, BLOCK_SIZE);
                 read_blocks(&buffer, block_address, 1);
                 memcpy((uint8_t*)request.buf+total_read, &buffer, bytes_to_copy);
                 total_read += bytes_to_copy;
@@ -524,10 +563,7 @@ int8_t read(struct EXT2DriverRequest request){
     return 0;
 }
 
-int8_t write_directory(uint32_t block_number,
-                       struct EXT2DriverRequest *request,
-                       uint32_t new_inode_number)
-{
+int8_t add_directory_entry(uint32_t block_number, struct EXT2DriverRequest *request, uint32_t new_inode_number){
     struct BlockBuffer buffer;
     uint32_t needed = get_entry_record_len(request->name_len);
 
@@ -614,7 +650,7 @@ int8_t write(struct EXT2DriverRequest *request){
         if (directory.i_block[i] == 0)
             directory.i_block[i] = allocate_block(new_bgd_index);
 
-        if (write_directory(directory.i_block[i], request, new_inode_number) == 0)
+        if (add_directory_entry(directory.i_block[i], request, new_inode_number) == 0)
             directory_finished = true;
     }
 
@@ -627,7 +663,7 @@ int8_t write(struct EXT2DriverRequest *request){
             if (single_indirect[i] == 0)
                 single_indirect[i] = allocate_block(new_bgd_index);
 
-            if (write_directory(single_indirect[i], request, new_inode_number) == 0) {
+            if (add_directory_entry(single_indirect[i], request, new_inode_number) == 0) {
                 directory_finished = true;
                 write_blocks(single_indirect, directory.i_block[12], 1);
             }
@@ -649,7 +685,7 @@ int8_t write(struct EXT2DriverRequest *request){
                 if (single_indirect[j] == 0)
                     single_indirect[j] = allocate_block(new_bgd_index);
 
-                if (write_directory(single_indirect[j], request, new_inode_number) == 0) {
+                if (add_directory_entry(single_indirect[j], request, new_inode_number) == 0) {
                     directory_finished = true;
                     write_blocks(single_indirect, double_indirect[i], 1);
                     write_blocks(double_indirect, directory.i_block[13], 1);
@@ -681,7 +717,7 @@ int8_t write(struct EXT2DriverRequest *request){
     return 0;
 }
 
-int8_t delete_directory(uint32_t block_address, struct EXT2DriverRequest *request){
+int8_t remove_directory_entry(uint32_t block_address, struct EXT2DriverRequest *request){
     struct EXT2DirectoryEntry *entry, *prev = NULL;
     struct BlockBuffer buffer;
     uint32_t offset = 0;
@@ -761,7 +797,7 @@ int8_t delete(struct EXT2DriverRequest request){
     for (uint32_t i = 0; i < 12 && !delete_completed; i++){
         if (directory.i_block[i] == 0) continue;
 
-        if (!delete_directory(directory.i_block[i], &request)) delete_completed = true;
+        if (!remove_directory_entry(directory.i_block[i], &request)) delete_completed = true;
     }
 
     // single indirect
@@ -774,7 +810,7 @@ int8_t delete(struct EXT2DriverRequest request){
         for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && !delete_completed; i++){
             if(direct[i] == 0) continue;
 
-            if (!delete_directory(direct[i], &request)) delete_completed = true;
+            if (!remove_directory_entry(direct[i], &request)) delete_completed = true;
 
             if (direct[i] == 0){
                 all_empty = true;
@@ -809,7 +845,7 @@ int8_t delete(struct EXT2DriverRequest request){
             for(uint32_t j = 0; j < BLOCK_ADDRESS_PER_BLOCK && !delete_completed; j++){
                 if (direct[j] == 0) continue;
 
-                if (!delete_directory(direct[i], &request)) delete_completed = true;
+                if (!remove_directory_entry(direct[i], &request)) delete_completed = true;
 
                 if (direct[j] == 0){
                     all_empty = true;

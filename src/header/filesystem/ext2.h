@@ -347,6 +347,14 @@ bool is_directory_empty(uint32_t inode);
 uint32_t find_target_inode(struct EXT2Inode directory, struct EXT2DriverRequest *request);
 
 /**
+ * @brief helper to read directory to buffer
+ * @param block_address block that contain directory entry to copied
+ * @param request EXT2DriverRequest to read the directory
+ * @return total read bytes
+ */
+uint32_t read_dir_to_buffer(uint32_t block_address, struct EXT2DriverRequest *request);
+
+/**
  * @brief EXT2 Folder / Directory read
  * @param request buf point to struct EXT2 Directory
  * @return Error code: 0 success - 1 not a folder - 2 not found - 3 parent folder invalid - -1 unknown
@@ -368,7 +376,7 @@ int8_t read(struct EXT2DriverRequest request);
  * @param new_inode_number new inode number for new file/directory
  * @return Error code: 0 success -1 failed
  */
-int8_t write_directory(uint32_t block_number, struct EXT2DriverRequest *request, uint32_t new_inode_number);
+int8_t add_directory_entry(uint32_t block_number, struct EXT2DriverRequest *request, uint32_t new_inode_number);
 
 /**
  * @brief EXT2 write, write a file or a folder to file system
@@ -381,7 +389,7 @@ int8_t write(struct EXT2DriverRequest *request);
  *  @param  block_address address of block that found
  *  @return Error code: 0 success -1 failed
 */ 
-int8_t delete_directory(uint32_t block_address, struct EXT2DriverRequest *request);
+int8_t remove_directory_entry(uint32_t block_address, struct EXT2DriverRequest *request);
 
 /**
  * @brief EXT2 delete, delete a file or empty directory in file system

@@ -10,7 +10,6 @@
 #include "header/driver/keyboard.h"
 #include "header/driver/disk.h"
 #include "header/filesystem/ext2.h"
-#include "header/text/kprintf.h"
 
 void kernel_setup(void) {
     load_gdt(&_gdt_gdtr);
@@ -23,7 +22,6 @@ void kernel_setup(void) {
     __asm__("int $0x4");
 
     initialize_filesystem_ext2();
-    kprintf("Kernel initialized!\n");
 
     char buffer[7000];
     char readbuf[7000];
@@ -40,7 +38,6 @@ void kernel_setup(void) {
     };
 
     int8_t wres = write(&wreq);
-    kprintf("write() = %d\n", wres);
 
     struct EXT2DriverRequest rreq = {
         .buf = readbuf,
@@ -52,7 +49,6 @@ void kernel_setup(void) {
     };
 
     int8_t rres = read(rreq);
-    kprintf("read() = %d\n", rres);
 
     struct EXT2DriverRequest dreq = {
         .buf = readbuf,
@@ -64,7 +60,10 @@ void kernel_setup(void) {
     };
 
     int8_t dres = delete(dreq);
-    kprintf("delete() = %d", dres);
+
+    (void)wres;
+    (void)rres;
+    (void)dres;
 
     // int row = 0, col = 0;
     // keyboard_state_activate();
