@@ -10,6 +10,7 @@
 #include "header/driver/keyboard.h"
 #include "header/driver/disk.h"
 #include "header/filesystem/ext2.h"
+#include "header/text/kprintf.h"
 
 void kernel_setup(void) {
     load_gdt(&_gdt_gdtr);
@@ -23,47 +24,40 @@ void kernel_setup(void) {
 
     initialize_filesystem_ext2();
 
-    char buffer[7000];
-    char readbuf[7000];
-    memset(&buffer, 'A', sizeof(buffer));
+    char readbuf[BLOCK_SIZE];
     memset(&readbuf, 0, sizeof(readbuf));
-
-    struct EXT2DriverRequest wreq = {
-        .buf = buffer,
-        .name = "file",
-        .name_len = 4,
-        .parent_inode = 1,
-        .buffer_size = sizeof(buffer),
-        .is_directory = false
-    };
-
-    int8_t wres = write(&wreq);
-
-    struct EXT2DriverRequest rreq = {
+    struct EXT2DriverRequest folder = {
         .buf = readbuf,
-        .name = "file",
-        .name_len = 4,
+        .name = "folder",
+        .name_len = 6,
         .parent_inode = 1,
         .buffer_size = sizeof(readbuf),
-        .is_directory = false
+        .is_directory = true
     };
 
-    int8_t rres = read(rreq);
-
-    struct EXT2DriverRequest dreq = {
-        .buf = readbuf,
+    char writebuf[100];
+    memset(&writebuf, 'A', sizeof(writebuf));
+    struct EXT2DriverRequest file = {
+        .buf = writebuf,
         .name = "file",
         .name_len = 4,
-        .parent_inode = 1,
-        .buffer_size = sizeof(readbuf),
+        .parent_inode = 2,
+        .buffer_size = sizeof(writebuf),
         .is_directory = false
     };
 
-    int8_t dres = delete(dreq);
+    int8_t writefolder1 = write(&folder);
+    int8_t writefolder2 = write(&folder);
+    int8_t readfolder1 = read_directory(&folder);
+    int8_t writefile1 = write(&file);
+    int8_t readfile = read(file);
+    int8_t writefile2 = write(&file);
+    int8_t delfolder1 = delete(folder);
+    int8_t delfile = delete(file);
+    int8_t delfolder2 = delete(folder);
+    int8_t writefolder3 = write(&folder);
 
-    (void)wres;
-    (void)rres;
-    (void)dres;
+    kprintf("%d %d %d %d %d %d %d %d %d %d\n", writefolder1, writefolder2, readfolder1, writefile1, readfile, writefile2, delfolder1, delfile, delfolder2, writefolder3);
 
     // int row = 0, col = 0;
     // keyboard_state_activate();
