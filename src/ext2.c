@@ -805,8 +805,22 @@ int8_t delete(struct EXT2DriverRequest request){
 
     if (request.is_directory) {
         if(!is_directory_empty(target_inode_num)) return 2;
+        struct BlockBuffer bitmap;
+        memset(&bitmap, 0, sizeof(bitmap));
+        
         block_address = target.i_block[0];
-        deallocate_block(&block_address, 1, 0, 1, 0, false);
+        uint32_t bgd_index = block_address / BLOCKS_PER_GROUP;
+        read_blocks(&bitmap, bgd_table.table[bgd_index].bg_block_bitmap, 1);
+
+        uint32_t local_index = block_address % BLOCKS_PER_GROUP;
+        uint32_t byte_offset = local_index / 8;
+        uint32_t bit_offset = local_index % 8;
+        bitmap.buf[byte_offset] &= ~(1 << bit_offset);
+
+        bgd_table.table[bgd_index].bg_free_blocks_count++;
+        superblock.s_free_blocks_count++;
+
+        write_blocks(&bitmap, bgd_table.table[bgd_index].bg_block_bitmap, 1);
     } else {
         deallocate_blocks(&target.i_block, target.i_blocks);
     }
@@ -1082,7 +1096,9 @@ void deallocate_blocks(void *loc, uint32_t blocks){
 }
 
 uint32_t deallocate_block(uint32_t *locations, uint32_t blocks, struct BlockBuffer *bitmap, uint32_t depth, uint32_t *last_bgd, bool bgd_loaded){
-    struct BlockBuffer block_buffer; // Use stack buffer instead of heap
+    struct BlockBuffer block_buffer;
+    struct BlockBuffer local_bitmap;
+    if(!bitmap) bitmap = &local_bitmap;
     
     for(uint32_t i = 0; i < blocks; i++) {
         if (locations[i] == 0) continue;
@@ -1111,7 +1127,7 @@ uint32_t deallocate_block(uint32_t *locations, uint32_t blocks, struct BlockBuff
             memset(bitmap, 0, sizeof(struct BlockBuffer)); 
             read_blocks(bitmap, bgd_table.table[bgd_index].bg_block_bitmap, 1);
             bgd_loaded = true;
-            // *last_bgd = bgd_index;
+            *last_bgd = bgd_index;
         }
         
         uint32_t byte_offset = local_index / 8;
