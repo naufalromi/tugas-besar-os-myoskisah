@@ -134,7 +134,7 @@ void create_ext2(void){
     superblock.s_blocks_count = BLOCKS_PER_GROUP * GROUPS_COUNT;
     superblock.s_r_blocks_count = 0;
     superblock.s_free_blocks_count = superblock.s_blocks_count-(5+INODES_TABLE_BLOCK_COUNT);
-    superblock.s_free_inodes_count = superblock.s_inodes_count-1;
+    superblock.s_free_inodes_count = superblock.s_inodes_count-2;
     superblock.s_first_data_block = 21;
     superblock.s_first_ino = 1;
     superblock.s_blocks_per_group = BLOCKS_PER_GROUP;
@@ -156,7 +156,7 @@ void create_ext2(void){
             bgd_table.table[i].bg_inode_bitmap = 4;
             bgd_table.table[i].bg_inode_table = 5;
             bgd_table.table[i].bg_free_blocks_count = BLOCKS_PER_GROUP-(5+INODES_TABLE_BLOCK_COUNT);
-            bgd_table.table[i].bg_free_inodes_count = INODES_PER_GROUP-1;
+            bgd_table.table[i].bg_free_inodes_count = INODES_PER_GROUP-2;
             bgd_table.table[i].bg_used_dirs_count = 1;
 
             memset(&block_bitmap,0,sizeof(block_bitmap));
@@ -166,7 +166,7 @@ void create_ext2(void){
             block_bitmap.buf[2] |= 0x20;
 
             memset(&inode_bitmap,0,sizeof(inode_bitmap));
-            inode_bitmap.buf[0] = 1; 
+            inode_bitmap.buf[0] = 0x3; 
 
             if(!write_to_disk(&block_bitmap, 3, sizeof(block_bitmap))) return;
             if(!write_to_disk(&inode_bitmap, 4, sizeof(inode_bitmap))) return;
@@ -199,8 +199,8 @@ void create_ext2(void){
     root->i_size = BLOCK_SIZE;
     root->i_blocks = 1;
     root->i_block[0] = superblock.s_first_data_block;
-    init_directory_table(root, 1, 1);
-    sync_node(root, 1);
+    init_directory_table(root, 2, 2);
+    sync_node(root, 2);
     if(!write_to_disk(&inode_table, 5, sizeof(struct EXT2InodeTable))) return;
 }
 

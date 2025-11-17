@@ -8,7 +8,6 @@
 struct GlobalDescriptorTable global_descriptor_table = {
     .table = {
         [0] = {
-            // TODO : Implement
             .segment_low = 0,
             .base_low = 0,
             .base_mid = 0,
@@ -23,7 +22,6 @@ struct GlobalDescriptorTable global_descriptor_table = {
             .base_high = 0,
         },
         [1] = {
-            // TODO : Implement
             .segment_low = 0xFFFF,
             .base_low = 0,
             .base_mid = 0,
@@ -38,7 +36,6 @@ struct GlobalDescriptorTable global_descriptor_table = {
             .base_high = 0,
         },
         [2] = {
-            // TODO : Implement
             .segment_low = 0xFFFF,
             .base_low = 0,
             .base_mid = 0,
@@ -51,7 +48,50 @@ struct GlobalDescriptorTable global_descriptor_table = {
             .db_bit = 1,
             .g_bit = 1,
             .base_high = 0,
-        }
+        },
+        [3] = {
+            .segment_low = 0xFFFF,
+            .base_low = 0,
+            .base_mid = 0,
+            .type_bit = 0xA,
+            .non_system = 1,
+            .dpl_bit = 0x3,
+            .p_bit = 1,
+            .segment_high = 0xF,
+            .l_bit = 0,
+            .db_bit = 1,
+            .g_bit = 1,
+            .base_high = 0,
+        },
+        [4] = {
+            .segment_low = 0xFFFF,
+            .base_low = 0,
+            .base_mid = 0,
+            .type_bit = 0x2,
+            .non_system = 1,
+            .dpl_bit = 0x3,
+            .p_bit = 1,
+            .segment_high = 0xF,
+            .l_bit = 0,
+            .db_bit = 1,
+            .g_bit = 1,
+            .base_high = 0,
+        },
+        [5] = {
+            .segment_low = sizeof(struct TSSEntry),
+            .base_low = 0,
+            .base_mid = 0,
+            .type_bit = 0x9,
+            .non_system = 0,
+            .dpl_bit = 0,
+            .p_bit = 1,
+            .segment_high = (sizeof(struct TSSEntry) & (0xF << 16)) >> 16,
+            .l_bit = 0,
+            .db_bit = 1,
+            .g_bit = 0,
+            .base_high = 0,
+        },
+        {0}
     }
 };
 
@@ -66,3 +106,10 @@ struct GDTR _gdt_gdtr = {
     .size = sizeof(global_descriptor_table)-1,
     .address = &global_descriptor_table,
 };
+
+void gdt_install_tss(void) {
+    uint32_t base = (uint32_t) &_interrupt_tss_entry;
+    global_descriptor_table.table[5].base_high = (base & (0xFF << 24)) >> 24;
+    global_descriptor_table.table[5].base_mid  = (base & (0xFF << 16)) >> 16;
+    global_descriptor_table.table[5].base_low  = base & 0xFFFF;
+}
