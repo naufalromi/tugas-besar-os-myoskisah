@@ -43,3 +43,16 @@ void *memmove(void *dest, const void *src, size_t n) {
 
     return dest;
 }
+
+int strlen(char* c){
+    int i = 0;
+    while(c[i] != '\0'){
+        i++;
+    }
+    return i;
+}
+
+void strncpy(char* dest, char* src, int n) {
+    for (int i = 0; i < n; i++) dest[i] = src[i];
+    dest[n] = '\0';
+}

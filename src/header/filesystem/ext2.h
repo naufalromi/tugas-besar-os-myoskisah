@@ -347,6 +347,13 @@ bool is_directory_empty(uint32_t inode);
 uint32_t find_target_inode(struct EXT2Inode directory, struct EXT2DriverRequest *request);
 
 /**
+ * @brief find inode of directory
+ * @param parent_inode number inode of parent
+ * @return struct EXT2Inode of parent
+ */
+struct EXT2Inode find_inode_directory(uint32_t parent_inode);
+
+/**
  * @brief helper to read directory to buffer
  * @param block_address block that contain directory entry to copied
  * @param request EXT2DriverRequest to read the directory

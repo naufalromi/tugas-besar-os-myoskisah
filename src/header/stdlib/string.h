@@ -52,4 +52,19 @@ int memcmp(const void *s1, const void *s2, size_t n);
 */
 void *memmove(void *dest, const void *src, size_t n);
 
+/**
+ * @brief Find length of string without '\0'
+ * @param c Pointer of string
+ * @return length of string without '\0'
+ */
+int strlen(char* c);
+
+/**
+ * @brief Copies n chars from src to dest and null terminates
+ * @param dest String destination
+ * @param src String source
+ * @param n Length of string
+ */
+void strncpy(char* dest, char* src, int n);
+
 #endif
