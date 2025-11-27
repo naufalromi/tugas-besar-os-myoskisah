@@ -1,6 +1,22 @@
 #include "header/cpu/interrupt.h"
 #include "header/cpu/portio.h"
 #include "header/driver/keyboard.h"
+#include "header/cpu/gdt.h"
+#include "header/text/framebuffer.h"
+#include "header/filesystem/ext2.h"
+#include "header/text/kprintf.h"
+
+struct TSSEntry _interrupt_tss_entry = {
+    .ss0  = GDT_KERNEL_DATA_SEGMENT_SELECTOR,
+};  
+
+void set_tss_kernel_current_stack(void) {
+    uint32_t stack_ptr;
+    // Reading base stack frame instead esp
+    __asm__ volatile ("mov %%ebp, %0": "=r"(stack_ptr) : /* <Empty> */);
+    // Add 8 because 4 for ret address and other 4 is for stack_ptr variable
+    _interrupt_tss_entry.esp0 = stack_ptr + 8; 
+}
 
 void io_wait(void) {
     out(0x80, 0);
@@ -40,12 +56,67 @@ void activate_keyboard_interrupt(void) {
     out(PIC1_DATA, in(PIC1_DATA) & ~(1 << IRQ_KEYBOARD));
 }
 
+void syscall(struct InterruptFrame frame) {
+    switch (frame.cpu.general.eax) {
+        // read
+        case 0:
+            *((int8_t*) frame.cpu.general.ecx) = read(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            break;
+        // read directory
+        case 1:
+            *((int8_t*) frame.cpu.general.ecx) = read_directory((struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            break;
+        // write
+        case 2:
+            *((int8_t*) frame.cpu.general.ecx) = write((struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            break;
+        // delete
+        case 3:
+            *((int8_t*) frame.cpu.general.ecx) = delete(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            break;
+        // getc    
+        case 4:
+            get_keyboard_buffer((char*) frame.cpu.general.ebx);
+            break;
+        // putc
+        case 5:
+            putc((char) frame.cpu.general.ebx, frame.cpu.general.ecx);
+            break;
+        // puts
+        case 6:
+            puts(
+                (char*) frame.cpu.general.ebx, 
+                frame.cpu.general.ecx, 
+                frame.cpu.general.edx
+            );
+            break;
+        // start keyboard
+        case 7: 
+            keyboard_state_activate();
+            break;
+        // clear screen
+        case 9:
+            framebuffer_clear();
+            break;
+    }
+}
+
+
 void main_interrupt_handler(struct InterruptFrame frame) {
     switch (frame.int_number) {
+        case PAGE_FAULT:
+            kprintf("Page fault handler reached\n");
+            kprintf("Error code: %d\n", frame.int_stack.error_code);
+            __asm__("hlt");
+            break;
         case PIC1_OFFSET + IRQ_KEYBOARD:
             keyboard_isr();
             break;
+        case 0x30:
+            syscall(frame);
+            break;
         default:
+            kprintf("Interrupt number: %d\n", frame.int_number);
             break;
     }
 }
