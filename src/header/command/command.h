@@ -30,4 +30,10 @@ void cp(char *argument);
 
 void rm(char *argument);
 
+void mv(char *argument);
+
+void find(char *argument);
+
+void grep(char *argument);
+
 #endif
