@@ -1,14 +1,14 @@
 #include "header/cpu/interrupt.h"
 #include "header/cpu/portio.h"
 #include "header/driver/keyboard.h"
-#include "header/text/framebuffer.h"
-#include "header/text/kprintf.h"
 #include "header/cpu/gdt.h"
+#include "header/text/framebuffer.h"
 #include "header/filesystem/ext2.h"
+#include "header/text/kprintf.h"
 
 struct TSSEntry _interrupt_tss_entry = {
     .ss0  = GDT_KERNEL_DATA_SEGMENT_SELECTOR,
-};
+};  
 
 void set_tss_kernel_current_stack(void) {
     uint32_t stack_ptr;
@@ -17,7 +17,6 @@ void set_tss_kernel_current_stack(void) {
     // Add 8 because 4 for ret address and other 4 is for stack_ptr variable
     _interrupt_tss_entry.esp0 = stack_ptr + 8; 
 }
-
 
 void io_wait(void) {
     out(0x80, 0);

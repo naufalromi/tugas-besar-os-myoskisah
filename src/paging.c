@@ -2,6 +2,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "header/memory/paging.h"
+#include "header/process/process.h"
+#include "header/stdlib/string.h"
 
 /**
  * @brief Page Directory Kernel.
@@ -98,56 +100,62 @@ void flush_single_tlb(void *virtual_addr) {
 /* --- Memory Management --- */
 
 /**
- * Cek apakah sejumlah memori fisik (dalam bytes) tersedia
+ * Cek apakah sejumlah memori fisik dalam frame tersedia
  */
 bool paging_allocate_check(uint32_t amount) {
-    if (amount == 0) {
-        return true;
-    }
-    // Hitung jumlah frame yang dibutuhkan (pembulatan ke atas)
-    uint32_t frames_needed = (amount + PAGE_FRAME_SIZE - 1) / PAGE_FRAME_SIZE;
-    
-    return (frames_needed <= page_manager_state.free_page_frame_count);
+    return (amount <= page_manager_state.free_page_frame_count);
 }
 
 /**
  * Mengalokasikan satu page frame 4MB untuk user
  */
-bool paging_allocate_user_page_frame(struct PageDirectory *page_dir, void *virtual_addr) {
-    // 1. Cari frame fisik yang bebas (Strategi: First-Fit)
-    //    Mulai dari 1, karena 0 dicadangkan untuk kernel.
-    int32_t free_frame_index = -1;
-    for (uint32_t i = 1; i < PAGE_FRAME_MAX_COUNT; i++) {
-        if (page_manager_state.page_frame_map[i] == false) {
-            free_frame_index = i;
+uint32_t paging_allocate_user_page_frame(struct PageDirectory *page_dir, void *virtual_addr) {
+    /*
+     * TODO: Find free physical frame and map virtual frame into it
+     * - Find free physical frame in page_manager_state.page_frame_map[] using any strategies
+     * - Mark page_manager_state.page_frame_map[]
+     * - Update page directory with user flags:
+     *     > present bit    true
+     *     > write bit      true
+     *     > user bit       true
+     *     > pagesize 4 mb  true
+     */ 
+    
+    // Cari frame fisik yang bebas (Strategi: First-Fit)
+    uint32_t free_physical_frame_index = 0;
+    int i;
+    for(i=0; i<PAGE_FRAME_MAX_COUNT; i++){
+        if(!page_manager_state.page_frame_map[i]){
+            page_manager_state.page_frame_map[i] = true;
+            page_manager_state.free_page_frame_count--;
+            free_physical_frame_index = i;
             break;
         }
     }
 
-    if (free_frame_index == -1) {
-        return false; // Tidak ada memori fisik yang tersisa
-    }
+    // error handling no free space;
+    if(i == PAGE_FRAME_MAX_COUNT)
+        return -1;
 
-    // 2. Tandai frame sebagai terpakai
-    page_manager_state.page_frame_map[free_frame_index] = true;
-    page_manager_state.free_page_frame_count--;
+    struct PageDirectoryEntryFlag user_flag = {
+        .present_bit = true,
+        .write_bit = true,
+        .user_supervisor_bit = true,
+        .pwt_bit = 0,
+        .pcd_bit = 0,
+        .accessed_bit = 0,
+        .dirty_bit = 0,
+        .use_pagesize_4_mb = true,
+    };
 
-    // 3. Hitung alamat fisik
-    void* phys_addr = (void*)(free_frame_index * PAGE_FRAME_SIZE);
-
-    // 4. Siapkan flag untuk user page (Present, Writable, User)
-    struct PageDirectoryEntryFlag user_flag = {0};
-    user_flag.present_bit = 1;
-    user_flag.write_bit   = 1;
-    user_flag.user_supervisor_bit    = 1;
-
-    // 5. Update page directory
-    update_page_directory_entry(page_dir, phys_addr, virtual_addr, user_flag);
+    update_page_directory_entry(
+        page_dir,
+        (void *) (free_physical_frame_index * PAGE_FRAME_SIZE),
+        virtual_addr,
+        user_flag
+    );
     
-    // 6. Flush TLB untuk alamat virtual ini
-    flush_single_tlb(virtual_addr);
-
-    return true;
+    return free_physical_frame_index;
 }
 
 /**
@@ -191,4 +199,73 @@ bool paging_free_user_page_frame(struct PageDirectory *page_dir, void *virtual_a
     flush_single_tlb(virtual_addr);
 
     return true;
+}
+
+__attribute__((aligned(0x1000))) static struct PageDirectory page_directory_list[PAGING_DIRECTORY_TABLE_MAX_COUNT] = {0};
+
+static struct {
+    bool page_directory_used[PAGING_DIRECTORY_TABLE_MAX_COUNT];
+} page_directory_manager = {
+    .page_directory_used = {false},
+};
+
+struct PageDirectory* paging_create_new_page_directory(void) {
+    /*
+     * TODO: Get & initialize empty page directory from page_directory_list
+     * - Iterate page_directory_list[] & get unused page directory
+     * - Mark selected page directory as used
+     * - Create new page directory entry for kernel higher half with flag:
+     *     > present bit    true
+     *     > write bit      true
+     *     > pagesize 4 mb  true
+     *     > lower address  0
+     * - Set page_directory.table[0x300] with kernel page directory entry
+     * - Return the page directory address
+     */ 
+    for (uint32_t i = 0; i < PAGING_DIRECTORY_TABLE_MAX_COUNT; i++){
+        if (!page_directory_manager.page_directory_used[i]) {
+            page_directory_manager.page_directory_used[i] = true;
+            struct PageDirectory* new_directory = &page_directory_list[i];
+            struct PageDirectoryEntry new_entry = {
+                .flag.present_bit = true,
+                .flag.write_bit = true,
+                .flag.use_pagesize_4_mb = true,
+                .lower_address = 0
+            };
+            new_directory->table[0x300] = new_entry;
+            return new_directory;
+        }
+    }
+    return NULL;
+}
+
+bool paging_free_page_directory(struct PageDirectory *page_dir) {
+    /**
+     * TODO: Iterate & clear page directory values
+     * - Iterate page_directory_list[] & check &page_directory_list[] == page_dir
+     * - If matches, mark the page directory as unusued and clear all page directory entry
+     * - Return true
+     */
+    for (uint32_t i = 0; i < PAGING_DIRECTORY_TABLE_MAX_COUNT; i++){
+        if (&page_directory_list[i] == page_dir) {
+            page_directory_manager.page_directory_used[i] = false;
+            memset(page_dir, 0x0, sizeof(struct PageDirectory));
+        }
+    }
+    return false;
+}
+
+struct PageDirectory* paging_get_current_page_directory_addr(void) {
+    uint32_t current_page_directory_phys_addr;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(current_page_directory_phys_addr): /* <Empty> */);
+    uint32_t virtual_addr_page_dir = current_page_directory_phys_addr + KERNEL_VIRTUAL_ADDRESS_BASE;
+    return (struct PageDirectory*) virtual_addr_page_dir;
+}
+
+void paging_use_page_directory(struct PageDirectory *page_dir_virtual_addr) {
+    uint32_t physical_addr_page_dir = (uint32_t) page_dir_virtual_addr;
+    // Additional layer of check & mistake safety net
+    if ((uint32_t) page_dir_virtual_addr > KERNEL_VIRTUAL_ADDRESS_BASE)
+        physical_addr_page_dir -= KERNEL_VIRTUAL_ADDRESS_BASE;
+    __asm__  volatile("mov %0, %%cr3" : /* <Empty> */ : "r"(physical_addr_page_dir): "memory");
 }
