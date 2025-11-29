@@ -101,6 +101,8 @@ struct ProcessManagerState {
     uint32_t active_process_count;
 };
 
+extern struct ProcessManagerState process_manager_state;
+
 /**
  * Get currently running process PCB pointer
  * 

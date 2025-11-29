@@ -51,7 +51,7 @@ void run_command(char command[]){
 
     if ((cmd_len = is_command(&command[i], "cd"))) {
         i += cmd_len;
-        while (command[i] == ' ') i++; // Only skip spaces, stop at \0
+        while (command[i] == ' ') i++;
         cd(&command[i]);
     } 
     else if ((cmd_len = is_command(&command[i], "ls"))) {

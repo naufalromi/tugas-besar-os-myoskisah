@@ -2,6 +2,7 @@
     "debug.onTaskErrors": "debugAnyway",
     "C_Cpp.errorSquiggles": "enabled",
     "files.associations": {
-        "user-shell.h": "c"
+        "user-shell.h": "c",
+        "string.h": "c"
     },
 }

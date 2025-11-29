@@ -4,7 +4,7 @@
 #include "header/cpu/gdt.h"
 #include "header/text/framebuffer.h"
 #include "header/filesystem/ext2.h"
-#include "header/text/kprintf.h"
+#include "header/scheduler/scheduler.h"
 
 struct TSSEntry _interrupt_tss_entry = {
     .ss0  = GDT_KERNEL_DATA_SEGMENT_SELECTOR,
@@ -56,23 +56,35 @@ void activate_keyboard_interrupt(void) {
     out(PIC1_DATA, in(PIC1_DATA) & ~(1 << IRQ_KEYBOARD));
 }
 
+void activate_timer_interrupt(void) {
+    __asm__ volatile("cli");
+    // Setup how often PIT fire
+    uint32_t pit_timer_counter_to_fire = PIT_TIMER_COUNTER;
+    out(PIT_COMMAND_REGISTER_PIO, PIT_COMMAND_VALUE);
+    out(PIT_CHANNEL_0_DATA_PIO, (uint8_t) (pit_timer_counter_to_fire & 0xFF));
+    out(PIT_CHANNEL_0_DATA_PIO, (uint8_t) ((pit_timer_counter_to_fire >> 8) & 0xFF));
+
+    // Activate the interrupt
+    out(PIC1_DATA, in(PIC1_DATA) & ~(1 << IRQ_TIMER));
+}
+
 void syscall(struct InterruptFrame frame) {
     switch (frame.cpu.general.eax) {
         // read
         case 0:
-            *((int8_t*) frame.cpu.general.ecx) = read(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            *((int32_t*) frame.cpu.general.ecx) = read(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
             break;
         // read directory
         case 1:
-            *((int8_t*) frame.cpu.general.ecx) = read_directory((struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            *((int32_t*) frame.cpu.general.ecx) = read_directory((struct EXT2DriverRequest*) frame.cpu.general.ebx);
             break;
         // write
         case 2:
-            *((int8_t*) frame.cpu.general.ecx) = write((struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            *((int32_t*) frame.cpu.general.ecx) = write((struct EXT2DriverRequest*) frame.cpu.general.ebx);
             break;
         // delete
         case 3:
-            *((int8_t*) frame.cpu.general.ecx) = delete(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            *((int32_t*) frame.cpu.general.ecx) = delete(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
             break;
         // getc    
         case 4:
@@ -105,9 +117,13 @@ void syscall(struct InterruptFrame frame) {
 void main_interrupt_handler(struct InterruptFrame frame) {
     switch (frame.int_number) {
         case PAGE_FAULT:
-            kprintf("Page fault handler reached\n");
-            kprintf("Error code: %d\n", frame.int_stack.error_code);
+            putc((char)frame.int_number, 0x0F);
+            putc('\n', 0x0F);
+            putc((char)frame.int_stack.error_code, 0x0F);
             __asm__("hlt");
+            break;
+        case PIC1_OFFSET + IRQ_TIMER:
+            timer_isr(frame);
             break;
         case PIC1_OFFSET + IRQ_KEYBOARD:
             keyboard_isr();
@@ -116,7 +132,7 @@ void main_interrupt_handler(struct InterruptFrame frame) {
             syscall(frame);
             break;
         default:
-            kprintf("Interrupt number: %d\n", frame.int_number);
+            putc((char)frame.int_number, 0x0F);
             break;
     }
 }
