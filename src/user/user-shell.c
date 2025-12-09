@@ -1,34 +1,60 @@
-#include <stdint.h>
-#include "header/user-shell.h"
-#include "header/command/command.h" 
+#include "header/filesystem/ext2.h"
+#include "header/user/user-shell.h"
+#include "header/user/command.h" 
+#include "header/user/sys-wrapper.h"
 #include "header/stdlib/string.h"
+
+int cursor_row = 0;
+int cursor_col = 0;
 
 char cwd[256] = "/";
 uint32_t current_inode = 2;
 
-void syscall(uint32_t eax, uint32_t ebx, uint32_t ecx, uint32_t edx) {
-    __asm__ volatile("mov %0, %%ebx" : /* <Empty> */ : "r"(ebx));
-    __asm__ volatile("mov %0, %%ecx" : /* <Empty> */ : "r"(ecx));
-    __asm__ volatile("mov %0, %%edx" : /* <Empty> */ : "r"(edx));
-    __asm__ volatile("mov %0, %%eax" : /* <Empty> */ : "r"(eax));
-    // Note : gcc usually use %eax as intermediate register,
-    //        so it need to be the last one to mov
-    __asm__ volatile("int $0x30");
+// --- STATEFUL WRAPPERS ---
+// These functions manage the cursor position and call the stateless sys-wrapper
+
+void putc_user(char c, uint8_t color) {
+    if (c == '\n') {
+        cursor_row++;
+        cursor_col = 0;
+    } 
+    else if (c == '\b') {
+        if (cursor_col > 0) {
+            cursor_col--;
+            putc(' ', color, cursor_row, cursor_col);
+            set_cursor(cursor_row, cursor_col);
+        }
+    } 
+    else {
+        // Print character using the stateless system call
+        putc(c, color, cursor_row, cursor_col);
+        
+        // Advance cursor
+        cursor_col++;
+        if (cursor_col >= 80) { // Line wrap
+            cursor_col = 0;
+            cursor_row++;
+        }
+        putc(' ', color, cursor_row, cursor_col);
+        set_cursor(cursor_row, cursor_col);
+    }
+
+    // Basic Scrolling (Clear screen if we hit bottom)
+    if (cursor_row >= 25) {
+        cursor_row = 0;
+        cursor_col = 0;
+        syscall(9, 0, 0, 0); // Clear Screen
+    }
 }
 
-void putc_user(char c, uint8_t color){
-    syscall(5, (uint32_t) c, color, 0);
+void puts_user(char *str, uint8_t color) {
+    while (*str != '\0') {
+        putc_user(*str, color);
+        str++;
+    }
 }
 
-void puts_user(char* c, uint8_t color){
-    syscall(6, (uint32_t) c, strlen(c), color);
-}
-
-char getc(){
-    char buf;
-    syscall(4, (uint32_t) &buf, 0, 0);
-    return buf;
-}
+// --- COMMAND HANDLING ---
 
 int is_command(char *input, char *cmd_str) {
     int len = strlen(cmd_str);
@@ -40,11 +66,16 @@ int is_command(char *input, char *cmd_str) {
     return 0;
 }
 
+void shell_prompt(void) {
+    puts_user("MyOSKisah:", LIGHT_PURPLE);
+    puts_user(cwd, LIGHT_PURPLE);
+    puts_user("$", LIGHT_PURPLE);
+    putc_user(' ', WHITE);
+}
+
 void run_command(char command[]){
     int i = 0;
-
     while (command[i] == ' ') i++;
-    
     if (command[i] == '\0') return;
 
     int cmd_len = 0;
@@ -86,8 +117,41 @@ void run_command(char command[]){
         puts_user("\n", WHITE);
     } 
     else if ((cmd_len = is_command(&command[i], "clear"))) {
-        syscall(9, 0, 0, 0);
+        syscall(9, 0, 0, 0); 
+        cursor_row = 0;      
+        cursor_col = 0;
+        set_cursor(0, 0); 
     } 
+    else if ((cmd_len = is_command(&command[i], "exit"))) {
+        syscall(10, 0, 0, 0);
+    }
+    else if ((cmd_len = is_command(&command[i], "exec"))) {
+        i += cmd_len;
+        while (command[i] == ' ') i++;
+        int32_t child_pid = exec(&command[i]);
+
+        if (child_pid > 0) {
+            syscall(15, child_pid, 0, 0);
+            syscall(9, 0, 0, 0); 
+            cursor_row = 0;      
+            cursor_col = 0;
+            set_cursor(0, 0);
+        } 
+        else {
+            puts_user("Exec failed.\n", RED);
+        }
+    }
+    else if ((cmd_len = is_command(&command[i], "kill"))) {
+        i += cmd_len;
+        while (command[i] == ' ') i++;
+        kill(&command[i]);
+    }
+    else if ((cmd_len = is_command(&command[i], "ps"))) {
+        ps();
+    }
+    else if ((cmd_len = is_command(&command[i], "clock"))) {
+        exec("clock");
+    }
     else {
         puts_user("Unknown command: ", RED);
         puts_user(&command[i], RED);
@@ -107,14 +171,17 @@ int main(void) {
     int32_t retcode;
     syscall(0, (uint32_t) &request, (uint32_t) &retcode, 0);
 
+    // Initialize Keyboard
+    syscall(7, 0, 0, 0); 
+    // Clear screen to ensure 0,0 alignment at startup
+    syscall(9, 0, 0, 0);
+
     char buf = '\0';
-    syscall(7, 0, 0, 0);
-    puts_user("MyOSKisah:", LIGHT_PURPLE);
-    puts_user(cwd, LIGHT_PURPLE);
-    puts_user("$ ", LIGHT_PURPLE);
 
     char command[MAX_COMMAND_SIZE];
     int command_size = 0;
+
+    shell_prompt();
 
     while (true) {
         buf = getc();
@@ -125,44 +192,30 @@ int main(void) {
         // 2. Handle Backspace
         if (buf == '\b') {
             if (command_size > 0) {
-                // Only backspace if there are characters to remove
                 putc_user('\b', WHITE); 
                 command_size--;
-                command[command_size] = '\0'; // Clear the char from memory
+                command[command_size] = '\0'; 
             }
-            // If command_size == 0, we do NOTHING (protects the prompt)
             continue; 
         }
 
         // 3. Handle Newline (Execute Command)
         if (buf == '\n') {
-            putc_user('\n', WHITE); // Move screen to next line
-            
-            // Ensure string is null-terminated at the correct spot
+            putc_user('\n', WHITE); 
             command[command_size] = '\0'; 
-            
             run_command(command);
-
-            // Reset buffer
             memset(command, 0, MAX_COMMAND_SIZE);
             command_size = 0;
-
-            // Reprint Prompt
-            puts_user("MyOSKisah:", LIGHT_PURPLE);
-            puts_user(cwd, LIGHT_PURPLE);
-            puts_user("$ ", LIGHT_PURPLE);
+            shell_prompt();
             continue;
         }
 
-        // 4. Handle Normal Characters (Limit Check)
-        // Only print and store if we have space left
+        // 4. Handle Normal Characters
         if (command_size < MAX_COMMAND_SIZE - 1) {
-            putc_user(buf, WHITE);       // 1. Show it
-            command[command_size] = buf; // 2. Store it
-            command_size++;              // 3. Move index
+            putc_user(buf, WHITE);      // Show it
+            command[command_size] = buf; // Store it
+            command_size++;
         }
-        // If command_size is full, we do nothing. 
-        // The user types, but nothing appears on screen until they backspace.
     }
     return 0;
 }

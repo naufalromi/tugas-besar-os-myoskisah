@@ -240,21 +240,40 @@ struct PageDirectory* paging_create_new_page_directory(void) {
 }
 
 bool paging_free_page_directory(struct PageDirectory *page_dir) {
-    /**
-     * TODO: Iterate & clear page directory values
-     * - Iterate page_directory_list[] & check &page_directory_list[] == page_dir
-     * - If matches, mark the page directory as unusued and clear all page directory entry
-     * - Return true
-     */
-    for (uint32_t i = 0; i < PAGING_DIRECTORY_TABLE_MAX_COUNT; i++){
+    // 1. Iterate through the directory list to mark it as unused in the manager
+    for (uint32_t i = 0; i < PAGING_DIRECTORY_TABLE_MAX_COUNT; i++) {
         if (&page_directory_list[i] == page_dir) {
             page_directory_manager.page_directory_used[i] = false;
-            memset(page_dir, 0x0, sizeof(struct PageDirectory));
+            break;
         }
     }
-    return false;
-}
 
+    // 2. Iterate through the User Space entries ONLY (0 to 767)
+    // IMPORTANT: Do NOT touch Kernel space (768+)
+    for (uint32_t i = 0; i < 768; i++) {
+        if (page_dir->table[i].flag.present_bit) {
+            // We found a Page Table. We must free its physical frame.
+            
+            // Convert the entry's address to a physical frame index
+            // (Assuming 4MB paging or standard logic)
+            uint32_t phys_frame_addr = page_dir->table[i].lower_address << 22; 
+            uint32_t phys_frame_idx  = phys_frame_addr / PAGE_FRAME_SIZE;
+
+            // Tell the Page Manager this frame is free
+            page_manager_state.page_frame_map[phys_frame_idx] = false;
+            page_manager_state.free_page_frame_count++;
+
+            // Clear the entry
+            page_dir->table[i].flag.present_bit = 0;
+        }
+    }
+
+    // 3. DO NOT use memset on the whole struct!
+    // Just clearing the User entries above is enough.
+    // If you memset the whole thing, you delete the Kernel mappings.
+
+    return true;
+}
 struct PageDirectory* paging_get_current_page_directory_addr(void) {
     uint32_t current_page_directory_phys_addr;
     __asm__ volatile("mov %%cr3, %0" : "=r"(current_page_directory_phys_addr): /* <Empty> */);

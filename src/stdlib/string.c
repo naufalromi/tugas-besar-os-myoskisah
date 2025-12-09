@@ -56,3 +56,41 @@ void strncpy(char* dest, char* src, int n) {
     for (int i = 0; i < n; i++) dest[i] = src[i];
     dest[n] = '\0';
 }
+
+uint32_t atoi(char* str) {
+    uint32_t res = 0;
+    for (int i = 0; str[i] != '\0'; ++i) {
+        if (str[i] >= '0' && str[i] <= '9') {
+            res = res * 10 + (str[i] - '0');
+        } else {
+            break;
+        }
+    }
+    return res;
+}
+
+void itoa(unsigned int n, char *buf) {
+    int i = 0;
+
+    if (n == 0) {
+        buf[0] = '0';
+        buf[1] = '\0';
+        return;
+    }
+
+    while (n != 0) {
+        buf[i++] = (n % 10) + '0';
+        n /= 10;                   
+    }
+    buf[i] = '\0'; 
+    
+    int start = 0;
+    int end = i - 1;
+    while (start < end) {
+        char temp = buf[start];
+        buf[start] = buf[end];
+        buf[end] = temp;
+        start++;
+        end--;
+    }
+}

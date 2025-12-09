@@ -67,4 +67,8 @@ int strlen(char* c);
  */
 void strncpy(char* dest, char* src, int n);
 
+uint32_t atoi(char* str);
+
+void itoa(uint32_t n, char *buf);
+
 #endif

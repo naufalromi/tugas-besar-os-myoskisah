@@ -69,8 +69,17 @@ typedef enum PROCESS_STATE {
     // TODO: Add process states
     PROCESS_READY,
     PROCESS_RUNNING,
-    PROCESS_TERMINATED
+    PROCESS_TERMINATED,
+    PROCESS_BLOCKED
 } PROCESS_STATE;
+
+
+struct ProcessMetadata {
+    uint32_t pid;
+    enum PROCESS_STATE state;
+    char name[64];
+    uint32_t wait_pid_dependency;
+};
 
 /**
  * Structure data containing information about a process
@@ -80,11 +89,7 @@ typedef enum PROCESS_STATE {
  * @param memory   Memory used for the process
  */
 struct ProcessControlBlock {
-    struct {
-        uint32_t pid;
-        enum PROCESS_STATE state;
-        char name[10];
-    } metadata;
+    struct ProcessMetadata metadata;
 
     struct Context context;
 
@@ -133,5 +138,11 @@ uint32_t process_list_get_inactive_index();
 uint32_t process_generate_new_pid();
 
 uint32_t ceil_div(uint32_t a, uint32_t b);
+
+void process_exit(int status);
+
+int32_t process_list_info(struct ProcessMetadata* buf, int max_count);
+
+void process_wait(uint32_t target_pid);
 
 #endif

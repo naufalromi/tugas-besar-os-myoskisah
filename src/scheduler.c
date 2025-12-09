@@ -34,27 +34,42 @@ void scheduler_save_context_to_current_running_pcb(struct Context ctx){
 }
 
 __attribute__((noreturn)) void scheduler_switch_to_next_process(void){
-    _process_list[current_process_idx].metadata.state = PROCESS_READY;
-    current_process_idx = next_process_idx;
+    // 1. Handle the process that just stopped running
+    struct ProcessControlBlock *prev_pcb = &_process_list[current_process_idx];
+
+    // If the previous process is still alive and was RUNNING, mark it as READY.
+    // (If it was Blocked or Killed, we leave it alone).
+    if (process_manager_state._process_used[current_process_idx] &&
+        prev_pcb->metadata.state == PROCESS_RUNNING) {
+        prev_pcb->metadata.state = PROCESS_READY;
+    }
+
+    // 2. FIND the next process to run (Search NOW, don't use stale data)
     uint32_t i = current_process_idx + 1;
+    if (i >= PROCESS_COUNT_MAX) i = 0;
 
-    while (i != current_process_idx){
-        if (process_manager_state._process_used[i] && _process_list[i].metadata.state == PROCESS_READY){
-            next_process_idx = i;
-            break;
+    uint32_t found_idx = current_process_idx; // Default fallback
+
+    // Loop once through the list to find a READY process
+    for (uint32_t count = 0; count < PROCESS_COUNT_MAX; count++) {
+        // Only pick a process if it is USED and READY
+        if (process_manager_state._process_used[i] && 
+            _process_list[i].metadata.state == PROCESS_READY) {
+            found_idx = i;
+            break; // Found one!
         }
+        
         i++;
-        if (i >= PROCESS_COUNT_MAX)
-            i = 0;
+        if (i >= PROCESS_COUNT_MAX) i = 0;
     }
 
-    if (i == current_process_idx){
-        next_process_idx = current_process_idx;
-    } else {
-        next_process_idx = i;
-    }
-
-    _process_list[current_process_idx].metadata.state = PROCESS_RUNNING;
-    paging_use_page_directory(_process_list[current_process_idx].context.page_directory_virtual_addr);
-    process_context_switch(_process_list[current_process_idx].context);
+    // 3. Update the Current Index
+    current_process_idx = found_idx;
+    
+    // 4. Run the winner
+    struct ProcessControlBlock *next_pcb = &_process_list[current_process_idx];
+    next_pcb->metadata.state = PROCESS_RUNNING;
+    
+    paging_use_page_directory(next_pcb->context.page_directory_virtual_addr);
+    process_context_switch(next_pcb->context);
 }

@@ -1,5 +1,79 @@
-#include "../header/command/command.h"
+#include "../header/user/command.h"
 #include "../header/stdlib/string.h"
+#include "../header/process/process.h"
+#include "../header/user/sys-wrapper.h"
+
+int32_t exec(char* path) {
+    int32_t retcode;
+    uint32_t target_parent_inode = current_inode;
+    char* filename_to_exec = path;
+    
+    int last_slash_idx = find_last_slash(path);
+    
+    if (last_slash_idx != -1) {
+        path[last_slash_idx] = '\0';
+        char* dir_path = path;
+        
+        if (last_slash_idx == 0) {
+            target_parent_inode = 2;
+        } else {
+            target_parent_inode = resolve_path(dir_path);
+        }
+
+        filename_to_exec = path + last_slash_idx + 1;
+        
+        if (target_parent_inode == 0) {
+            puts_user("Directory not found.\n", RED);
+            path[last_slash_idx] = '/'; 
+            return -1;
+        }
+    }
+
+    syscall(11, (uint32_t) filename_to_exec, target_parent_inode, (uint32_t) &retcode);
+
+    if (last_slash_idx != -1) {
+         path[last_slash_idx] = '/';
+    }
+
+    if (retcode < 0) {
+        puts_user("Exec failed.\n", RED);
+    }
+    
+    return retcode;
+}
+
+void kill(char* pid_str) {
+    uint32_t pid = atoi(pid_str);
+    
+    int32_t retcode = -999; 
+    
+    syscall(12, pid, (uint32_t) &retcode, 0);
+
+    if (retcode == 0) {
+        puts_user("Process killed.\n", WHITE);
+    } else {
+        puts_user("Failed to kill process.\n", RED);
+    }
+}
+
+void ps() {
+    struct ProcessMetadata buffer[20];
+    int32_t count = 0;
+
+    syscall(13, (uint32_t) buffer, 20, (uint32_t) &count);
+
+    puts_user("PID | Name\n", WHITE);
+    
+    for (int i = 0; i < count; i++) {
+        char pid_str[8];
+        itoa(buffer[i].pid, pid_str); 
+        
+        puts_user(pid_str, WHITE);
+        puts_user("   | ", WHITE);
+        puts_user(buffer[i].name, WHITE);
+        puts_user("\n", WHITE);
+    }
+}
 
 int get_next_token(char** ptr, char* token) {
     char* p = *ptr;
@@ -21,23 +95,19 @@ int get_next_token(char** ptr, char* token) {
 uint32_t resolve_path(char *path) {
     uint32_t temp_inode;
     
-    // 1. Handle Empty -> Current Directory
     if (path == 0 || path[0] == '\0') return current_inode;
 
-    // 2. Determine Start Inode
     if (path[0] == '/') {
-        temp_inode = 2; // Root
+        temp_inode = 2;
     } else {
         temp_inode = current_inode;
     }
 
     char token[32];
     char *path_ptr = path;
-    uint8_t buffer[2048]; // Temp buffer for traversal
+    uint8_t buffer[2048];
 
-    // 3. Walk the path
     while (get_next_token(&path_ptr, token)) {
-        // Reuse the exact logic we built for CD
         struct EXT2DriverRequest req = {
             .buf = buffer,
             .parent_inode = temp_inode,
@@ -49,9 +119,8 @@ uint32_t resolve_path(char *path) {
         int ret;
         syscall(1, (uint32_t)&req, (uint32_t)&ret, 0);
 
-        if (ret != 0) return 0; // Not found or Error
+        if (ret != 0) return 0;
 
-        // "Dot Trick" to get the new inode
         struct EXT2DirectoryEntry *entry = (struct EXT2DirectoryEntry *) buffer;
         if (entry->inode != 0) {
              temp_inode = entry->inode;
@@ -63,7 +132,6 @@ uint32_t resolve_path(char *path) {
     return temp_inode;
 }
 
-// Returns index of last slash, or -1 if none
 int find_last_slash(char* str) {
     int last = -1;
     for (int i = 0; str[i] != '\0'; i++) {
@@ -111,7 +179,7 @@ void cd(char *argument) {
     }
 
     char token[32];
-    uint8_t buffer[2048]; 
+    uint8_t buffer[0x800]; 
     char *path = argument;
 
     while (get_next_token(&path, token)) {
@@ -120,7 +188,7 @@ void cd(char *argument) {
             .parent_inode = temp_inode,
             .name = token,
             .name_len = strlen(token),
-            .buffer_size = 2048
+            .buffer_size = sizeof(buffer)
         };
 
         int ret;
@@ -221,13 +289,13 @@ void ls(char *argument){
     // NOTE: Your Kernel 'read_directory' logic might need to handle name="" 
     // or name="." to just dump content without searching.
     
-    uint8_t buffer[2048];
+    uint8_t buffer[0x800];
     struct EXT2DriverRequest req = {
         .buf = buffer,
         .parent_inode = target_inode, 
         .name = ".", // Trick: Find "." inside target (which is target itself)
         .name_len = 1,
-        .buffer_size = 2048
+        .buffer_size = sizeof(buffer)
     };
 
     int ret;
@@ -394,15 +462,15 @@ void cat(char *argument) {
     // --- STEP 2: PREPARE BUFFER ---
     // Kita gunakan buffer yang cukup besar (misal 1 Block atau lebih)
     // IMPORTANT: Selalu bersihkan buffer dengan 0 sebelum membaca!
-    uint8_t buffer[2048];
-    memset(buffer, 0, 2048);
+    uint8_t buffer[0x800];
+    memset(buffer, 0, 0x800);
 
     struct EXT2DriverRequest req = {
         .buf = buffer,
         .parent_inode = parent_inode,
         .name = filename,
         .name_len = strlen(filename),
-        .buffer_size = 2048, // Ukuran maksimal yang mau dibaca
+        .buffer_size = sizeof(buffer), // Ukuran maksimal yang mau dibaca
         .is_directory = 0    // Kita mau baca File, bukan Directory
     };
 
@@ -474,17 +542,15 @@ void cp(char *argument) {
     }
 
     // Siapkan Buffer dan Baca
-    // Asumsi max file size 4096 bytes (1 cluster/block umum)
-    // Jika file > 4096, kamu perlu loop alloc/read yang lebih kompleks
-    uint8_t file_buffer[4096]; 
-    memset(file_buffer, 0, 4096);
+    uint8_t file_buffer[0x800]; 
+    memset(file_buffer, 0, 0x800);
 
     struct EXT2DriverRequest read_req = {
         .buf = file_buffer,
         .parent_inode = src_parent_inode,
         .name = src_filename,
         .name_len = strlen(src_filename),
-        .buffer_size = 4096,
+        .buffer_size = sizeof(file_buffer),
         .is_directory = 0
     };
 
@@ -528,7 +594,7 @@ void cp(char *argument) {
         .parent_inode = dest_parent_inode,
         .name = dest_filename,
         .name_len = strlen(dest_filename),
-        .buffer_size = 4096,         // Tulis semua isi buffer
+        .buffer_size = sizeof(file_buffer),         // Tulis semua isi buffer
         .is_directory = 0            // Kita buat FILE, bukan folder
     };
 
@@ -580,14 +646,14 @@ void rm(char *argument) {
     // --- STEP 2: READ PARENT & IDENTIFY TYPE ---
     // Kita perlu tahu target itu File atau Folder untuk set is_directory
     
-    uint8_t buffer[2048];
+    uint8_t buffer[0x800];
     // Request untuk membaca isi folder PARENT
     struct EXT2DriverRequest search_req = {
         .buf = buffer,
         .parent_inode = parent_inode,
         .name = ".", // Trik untuk membaca isi parent itu sendiri
         .name_len = 1,
-        .buffer_size = 2048
+        .buffer_size = sizeof(buffer)
     };
 
     int ret_read;
