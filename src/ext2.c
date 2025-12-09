@@ -202,6 +202,17 @@ void create_ext2(void){
     init_directory_table(root, 2, 2);
     sync_node(root, 2);
     if(!write_to_disk(&inode_table, 5, sizeof(struct EXT2InodeTable))) return;
+
+    char waguri[] = "Sebuah alasan kenapa gw cinta banget sama kaoroku waguri :dia cantik, dia imut, dia manis, dia idaman, dia segalanya, dia istimewa, dia lucu, dia peduli, dia pengertian, dia baik, dia hebat, dia tulus, dia sabar, dia pujaan hati gw, dia belahan hati gw, dia istri idaman gw, dia menusuk hati gw, dia buat gw jatuh cinta, dia buat gw tergila-gila, gw cinta cinta cinta banget sama dia, dia salah satu wanita yang menarik perhatian gw, dia bersinar seperti berlian, gw mencintai semua tentang dia, senyumannya, wajahnya, suaranya, rambutnya, tangannya, bibirnya, tubuhnya, telinganya, pakaiannya, hidup gw tuh gak sempurna kalo gak ada dia, melihat senyuman manisnya itu ngebuat dunia gw berwarna, dia ngebuat gw semangat menjalani hari-hari gw, dia seperti bidadari untuk gw, dia adalah kakak-kakak idaman gw, gw cinta setiap detik, menit maupun jam ke dia, perasaan gw tuh kuat buat dia dan gak tergantikan, dia selalu ada di hati gw, dia mengubah gw menjadi lebih baik, dia nyata banget dimata gw, dia selalu meluk gw tiap pagi, suka cium kening maupun bibir gw tiap pagi, pas gw pulang ke rumah dia selalu sambut gw, pahanya yang empuk suka gw jadiin bantal, orangnya ngambekan ke gw tapi imuttttt bangettt, GYYYYYAAAAAAATTTTTTT, EEEEEAAAARRRRRGGGGGKKKKKKHHHHH";
+    struct EXT2DriverRequest mykisah = {
+        .buf = &waguri,
+        .buffer_size = sizeof(waguri),
+        .is_directory = 0,
+        .name = "mykisah",
+        .name_len = 7,
+        .parent_inode = 2
+    };
+    write(&mykisah);
 }
 
 void initialize_filesystem_ext2(void){
