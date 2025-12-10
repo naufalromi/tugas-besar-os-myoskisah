@@ -6,6 +6,7 @@
 #define BLOCK_COUNT 16
 
 #define MAX_COMMAND_SIZE 256
+#define MAX_HISTORY_SIZE 20
 
 #define BLACK 0x00
 #define DARK_BLUE 0x01
@@ -33,7 +34,7 @@ void puts_user(char *str, uint8_t color);
 
 int is_command(char *input, char *cmd_str);
 
-void run_command(char command[]);
+void run_command(char command[], int *check_invalid);
 
 int main(void);
 
