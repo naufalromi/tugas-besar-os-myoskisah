@@ -3,9 +3,9 @@
 
 #include <stdint.h>
 
-// Display dimensions for Mode 13h
+// Display dimensions for Mode 13h (modified to 320x240)
 #define SCREEN_WIDTH 320
-#define SCREEN_HEIGHT 200
+#define SCREEN_HEIGHT 240
 #define SCREEN_SIZE (SCREEN_WIDTH * SCREEN_HEIGHT)
 
 // Color manipulation macros for RRRGGGBB format
@@ -73,5 +73,9 @@ extern uint8_t _sback;
 void screen_swap();
 void screen_clear(uint8_t color);
 void screen_init();
+
+// Text rendering functions
+void vga_putchar(char c, uint8_t x, uint8_t y, uint8_t color);
+void vga_draw_string(const char *str, uint8_t x, uint8_t y, uint8_t color);
 
 #endif

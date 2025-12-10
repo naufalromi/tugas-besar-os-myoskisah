@@ -5,6 +5,7 @@
 #include "header/text/framebuffer.h"
 #include "header/filesystem/ext2.h"
 #include "header/text/kprintf.h"
+#include "header/driver/vga.h"
 
 struct TSSEntry _interrupt_tss_entry = {
     .ss0  = GDT_KERNEL_DATA_SEGMENT_SELECTOR,
@@ -81,6 +82,7 @@ void syscall(struct InterruptFrame frame) {
         // putc
         case 5:
             putc((char) frame.cpu.general.ebx, frame.cpu.general.ecx);
+            screen_swap();
             break;
         // puts
         case 6:

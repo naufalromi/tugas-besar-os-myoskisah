@@ -22,11 +22,9 @@ void kernel_setup(void) {
     initialize_idt();
     activate_keyboard_interrupt();
 
+    screen_init();
     framebuffer_clear();
     framebuffer_set_cursor(0, 0);
-
-    // screen_init();
-
 
     initialize_filesystem_ext2();
     gdt_install_tss();
