@@ -136,9 +136,6 @@ void run_command(char command[]){
             cursor_row = 0;      
             cursor_col = 0;
             set_cursor(0, 0);
-        } 
-        else {
-            puts_user("Exec failed.\n", RED);
         }
     }
     else if ((cmd_len = is_command(&command[i], "kill"))) {

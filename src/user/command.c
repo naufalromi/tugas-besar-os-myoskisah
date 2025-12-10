@@ -32,7 +32,7 @@ int32_t exec(char* path) {
     syscall(11, (uint32_t) filename_to_exec, target_parent_inode, (uint32_t) &retcode);
 
     if (last_slash_idx != -1) {
-         path[last_slash_idx] = '/';
+        path[last_slash_idx] = '/';
     }
 
     if (retcode < 0) {

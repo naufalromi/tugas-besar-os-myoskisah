@@ -40,10 +40,10 @@
 
 // Return code constant for process_create_user_process()
 #define PROCESS_CREATE_SUCCESS                   0
-#define PROCESS_CREATE_FAIL_MAX_PROCESS_EXCEEDED 1
-#define PROCESS_CREATE_FAIL_INVALID_ENTRYPOINT   2
-#define PROCESS_CREATE_FAIL_NOT_ENOUGH_MEMORY    3
-#define PROCESS_CREATE_FAIL_FS_READ_FAILURE      4
+#define PROCESS_CREATE_FAIL_MAX_PROCESS_EXCEEDED -1
+#define PROCESS_CREATE_FAIL_INVALID_ENTRYPOINT   -2
+#define PROCESS_CREATE_FAIL_NOT_ENOUGH_MEMORY    -3
+#define PROCESS_CREATE_FAIL_FS_READ_FAILURE      -4
 
 
 /**
@@ -55,7 +55,6 @@
  * @param page_directory_virtual_addr CPU register CR3, containing pointer to active page directory
  */
 struct Context {
-    // TODO: Add important field here
     struct CPURegister cpu;
     uint32_t eip;
     uint32_t cs;
@@ -66,7 +65,6 @@ struct Context {
 };
 
 typedef enum PROCESS_STATE {
-    // TODO: Add process states
     PROCESS_READY,
     PROCESS_RUNNING,
     PROCESS_TERMINATED,
@@ -133,7 +131,7 @@ int32_t process_create_user_process(struct EXT2DriverRequest request);
  */
 bool process_destroy(uint32_t pid);
 
-uint32_t process_list_get_inactive_index();
+int32_t process_list_get_inactive_index();
 
 uint32_t process_generate_new_pid();
 

@@ -260,7 +260,8 @@ int main(void) {
             handle_input();
             update();
             // SLOWER SPEED: Increased delay from 8M to 20M
-            delay(20000000); 
+            // delay(20000000); 
+            delay(1000);
         }
 
         if (game_active) {
