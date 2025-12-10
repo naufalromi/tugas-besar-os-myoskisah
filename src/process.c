@@ -168,6 +168,7 @@ bool process_destroy(uint32_t pid) {
             
             process_manager_state.active_process_count--;
             process_manager_state._process_used[i] = false;
+            _process_list[i].metadata.state = PROCESS_TERMINATED;
 
             for (uint8_t j = 0; j < PROCESS_PAGE_FRAME_COUNT_MAX; j++) {
                 if (_process_list[i].memory.virtual_addr_used[j] != 0) {

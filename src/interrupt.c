@@ -159,7 +159,6 @@ void syscall(struct InterruptFrame frame) {
         case 15:
             uint32_t pid_to_wait = frame.cpu.general.ebx;
             process_wait(pid_to_wait);
-            scheduler_switch_to_next_process();
             break;
     }
 }
