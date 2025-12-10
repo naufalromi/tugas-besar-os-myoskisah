@@ -45,6 +45,7 @@ kernel:
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/paging.c -o $(OUTPUT_FOLDER)/paging.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/test_paging.c -o $(OUTPUT_FOLDER)/test_paging.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/process.c -o $(OUTPUT_FOLDER)/process.o
+	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/vga.c -o $(OUTPUT_FOLDER)/vga.o
 	@$(LIN) $(LFLAGS) bin/*.o -o $(OUTPUT_FOLDER)/kernel
 	@echo Linking object files and generate elf32...
 	@rm -f *.o

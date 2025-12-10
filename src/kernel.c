@@ -14,14 +14,20 @@
 #include "header/memory/paging.h"
 #include "header/memory/test_paging.h"
 #include "header/process/process.h"
+#include "header/driver/vga.h"
 
 void kernel_setup(void) {
     load_gdt(&_gdt_gdtr);
     pic_remap();
     initialize_idt();
     activate_keyboard_interrupt();
+
     framebuffer_clear();
     framebuffer_set_cursor(0, 0);
+
+    // screen_init();
+
+
     initialize_filesystem_ext2();
     gdt_install_tss();
     set_tss_register();
