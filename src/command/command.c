@@ -821,7 +821,7 @@ void find(char *argument) {
         file_name[entry->name_len] = '\0';
 
         // Check if argument matches filename
-        if (strcmp(file_name, argument) == 0) {
+        if (memcmp(file_name, argument, sizeof(file_name)) == 0) {
             puts_user("Found: ./", 0x0F);
             puts_user(file_name, 0x0F);
             if (entry->file_type == 2) puts_user("/", 0x0F);
