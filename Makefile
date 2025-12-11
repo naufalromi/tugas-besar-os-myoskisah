@@ -94,7 +94,6 @@ user-shell:
 	@rm -f *.o
 
 insert-shell: inserter user-shell
-	@echo Inserting shell into root directory... root inode is 2
 	@cd $(OUTPUT_FOLDER); ./inserter shell 2 $(DISK_NAME).bin
 
 user-clock:
@@ -110,7 +109,6 @@ user-clock:
 	@rm -f *.o
 
 insert-clock: inserter user-clock
-	@echo Inserting clock into root directory...
 	@cd $(OUTPUT_FOLDER); ./inserter clock 3 $(DISK_NAME).bin
 
 user-snake:
@@ -126,7 +124,34 @@ user-snake:
 	@rm -f *.o
 
 insert-snake: inserter user-snake
-	@echo Inserting snake...
 	@cd $(OUTPUT_FOLDER); ./inserter snake 3 $(DISK_NAME).bin
+
+user-pong:
+	@$(ASM) $(AFLAGS) $(SOURCE_FOLDER)/user/crt0.s -o crt0.o
+	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/user/pong.c -o pong.o
+	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/stdlib/string.c -o string.o
+	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/user/sys-wrapper.c -o sys-wrapper.o
+	@$(LIN) -T $(SOURCE_FOLDER)/user/user-linker.ld -melf_i386 --oformat=binary \
+		crt0.o pong.o string.o sys-wrapper.o -o $(OUTPUT_FOLDER)/pong
+	
+	@echo Linking pong...
+	@rm -f *.o
+
+insert-pong: inserter user-pong
+	@cd $(OUTPUT_FOLDER); ./inserter pong 3 $(DISK_NAME).bin
+
+user-hello:
+	@$(ASM) $(AFLAGS) $(SOURCE_FOLDER)/user/crt0.s -o crt0.o
+	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/user/hello.c -o hello.o
+	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/stdlib/string.c -o string.o
+	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/user/sys-wrapper.c -o sys-wrapper.o
+	@$(LIN) -T $(SOURCE_FOLDER)/user/user-linker.ld -melf_i386 --oformat=binary \
+		crt0.o hello.o string.o sys-wrapper.o -o $(OUTPUT_FOLDER)/hello
+	
+	@echo Linking hello...
+	@rm -f *.o
+
+insert-hello: inserter user-hello
+	@cd $(OUTPUT_FOLDER); ./inserter hello 3 $(DISK_NAME).bin
 
 user: disk insert-shell insert-clock insert-snake

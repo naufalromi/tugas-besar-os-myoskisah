@@ -10,8 +10,10 @@ int cursor_col = 0;
 char cwd[256] = "/";
 uint32_t current_inode = 2;
 
-// --- STATEFUL WRAPPERS ---
-// These functions manage the cursor position and call the stateless sys-wrapper
+#define PATH_FILE "/path.cfg"
+#define DEFAULT_PATH "/bin" 
+
+char current_path_var[256];
 
 void putc_user(char c, uint8_t color) {
     if (c == '\n') {
@@ -71,6 +73,70 @@ void shell_prompt(void) {
     puts_user(cwd, LIGHT_PURPLE);
     puts_user("$", LIGHT_PURPLE);
     putc_user(' ', WHITE);
+}
+
+void save_path() {
+    struct EXT2DriverRequest req = {
+        .buf = current_path_var,
+        .name = PATH_FILE,
+        .name_len = strlen(PATH_FILE),
+        .buffer_size = strlen(current_path_var),
+    };
+    int32_t ret = 0;
+    syscall(3, (uint32_t)&req, 0, (uint32_t)&ret);
+    syscall(2, (uint32_t)&req, 0, (uint32_t)&ret);
+}
+
+void load_path() {
+    struct EXT2DriverRequest req = {
+        .buf = current_path_var,
+        .name = PATH_FILE,
+        .name_len = strlen(PATH_FILE),
+        .buffer_size = 256,
+    };
+    
+    int32_t ret = 0;
+    syscall(0, (uint32_t)&req, 0, (uint32_t)&ret);
+
+    if (ret != 0) {
+        memcpy(current_path_var, DEFAULT_PATH, strlen(DEFAULT_PATH));
+        current_path_var[strlen(DEFAULT_PATH)] = '\0';
+        save_path();
+    }
+}
+
+int32_t path_exec(char *path) {
+    int32_t retcode;
+    uint32_t target_parent_inode = current_inode;
+    char* filename_to_exec = path;
+    
+    int last_slash_idx = find_last_slash(path);
+    
+    if (last_slash_idx != -1) {
+        path[last_slash_idx] = '\0';
+        char* dir_path = path;
+        
+        if (last_slash_idx == 0) {
+            target_parent_inode = 2;
+        } else {
+            target_parent_inode = resolve_path(dir_path);
+        }
+
+        filename_to_exec = path + last_slash_idx + 1;
+        
+        if (target_parent_inode == 0) {
+            path[last_slash_idx] = '/'; 
+            return -1;
+        }
+    }
+
+    syscall(11, (uint32_t) filename_to_exec, target_parent_inode, (uint32_t) &retcode);
+
+    if (last_slash_idx != -1) {
+        path[last_slash_idx] = '/';
+    }
+
+    return retcode;
 }
 
 void run_command(char command[]){
@@ -164,10 +230,68 @@ void run_command(char command[]){
     else if ((cmd_len = is_command(&command[i], "clock"))) {
         exec("bin/clock");
     }
+    else if ((cmd_len = is_command(&command[i], "export"))) {
+        i += cmd_len; while (command[i] == ' ') i++;
+        if (memcmp(&command[i], "PATH=", 5) == 0) {
+            char* new_path = &command[i] + 5;
+            if (strlen(new_path) < 256) {
+                memset(current_path_var, 0, 256);
+                strcpy(current_path_var, new_path);
+                save_path();
+                puts_user("Environment variable saved.\n", GREEN);
+            } else {
+                puts_user("Error: Path too long.\n", RED);
+            }
+        } else {
+            puts_user("Usage: export PATH=/dir1;/dir2\n", RED);
+        }
+    }
     else {
-        puts_user("Unknown command: ", RED);
-        puts_user(&command[i], RED);
-        puts_user("\n", RED);
+        int32_t pid = -1;
+        bool is_absolute_or_relative = false;
+        for (int k = 0; command[i + k] != '\0'; k++) {
+            if (command[i + k] == '/') {
+                is_absolute_or_relative = true;
+                break;
+            }
+        }
+
+        if (is_absolute_or_relative) {
+            pid = path_exec(&command[i]);
+        } 
+        else {
+            char full_path[128];
+            int var_idx = 0;
+            int path_start = 0;
+            while (true) {
+                char c = current_path_var[var_idx];
+                if (c == ';' || c == '\0') {
+                    int dir_len = var_idx - path_start;
+                    if (dir_len > 0 && dir_len < 64) {
+                        memcpy(full_path, &current_path_var[path_start], dir_len);
+                        full_path[dir_len] = '/';
+                        strcpy(&full_path[dir_len + 1], &command[i]);
+                        pid = path_exec(full_path);
+                        if (pid > 0) break;
+                    }
+                    if (c == '\0') break;
+                    path_start = var_idx + 1;
+                }
+                var_idx++;
+            }
+        }
+        if (pid > 0) {
+            syscall(15, pid, 0, 0);
+            syscall(9, 0, 0, 0); 
+            cursor_row = 0;      
+            cursor_col = 0;
+            set_cursor(0, 0);
+        } 
+        else {
+            puts_user("Unknown command: ", RED);
+            puts_user(&command[i], RED);
+            puts_user("\n", RED);
+        }
     }
 } 
 
@@ -187,6 +311,8 @@ int main(void) {
     syscall(7, 0, 0, 0); 
     // Clear screen to ensure 0,0 alignment at startup
     syscall(9, 0, 0, 0);
+    // Load path
+    load_path();
 
     char buf = '\0';
 

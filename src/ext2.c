@@ -19,7 +19,6 @@ static struct BlockBuffer recursive_bufs[5]; // For deallocate_block recursion
 // Buffers for FS Table Operations (Indirect blocks)
 static uint32_t fs_table_buf_1[BLOCK_ADDRESS_PER_BLOCK];
 static uint32_t fs_table_buf_2[BLOCK_ADDRESS_PER_BLOCK];
-// -----------------------------------------------------------
 
 const uint8_t fs_signature[BLOCK_SIZE] = {
     'C', 'o', 'u', 'r', 's', 'e', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',  ' ',
