@@ -42,7 +42,6 @@ kernel:
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/disk.c -o $(OUTPUT_FOLDER)/disk.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/ext2.c -o $(OUTPUT_FOLDER)/ext2.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/stdlib/string.c -o $(OUTPUT_FOLDER)/string.o
-	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/kprintf.c -o $(OUTPUT_FOLDER)/kprintf.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/paging.c -o $(OUTPUT_FOLDER)/paging.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/cmos.c -o $(OUTPUT_FOLDER)/cmos.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/process.c -o $(OUTPUT_FOLDER)/process.o
@@ -125,33 +124,5 @@ user-snake:
 
 insert-snake: inserter user-snake
 	@cd $(OUTPUT_FOLDER); ./inserter snake 3 $(DISK_NAME).bin
-
-user-pong:
-	@$(ASM) $(AFLAGS) $(SOURCE_FOLDER)/user/crt0.s -o crt0.o
-	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/user/pong.c -o pong.o
-	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/stdlib/string.c -o string.o
-	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/user/sys-wrapper.c -o sys-wrapper.o
-	@$(LIN) -T $(SOURCE_FOLDER)/user/user-linker.ld -melf_i386 --oformat=binary \
-		crt0.o pong.o string.o sys-wrapper.o -o $(OUTPUT_FOLDER)/pong
-	
-	@echo Linking pong...
-	@rm -f *.o
-
-insert-pong: inserter user-pong
-	@cd $(OUTPUT_FOLDER); ./inserter pong 3 $(DISK_NAME).bin
-
-user-hello:
-	@$(ASM) $(AFLAGS) $(SOURCE_FOLDER)/user/crt0.s -o crt0.o
-	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/user/hello.c -o hello.o
-	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/stdlib/string.c -o string.o
-	@$(CC)  $(CFLAGS) -fno-pie $(SOURCE_FOLDER)/user/sys-wrapper.c -o sys-wrapper.o
-	@$(LIN) -T $(SOURCE_FOLDER)/user/user-linker.ld -melf_i386 --oformat=binary \
-		crt0.o hello.o string.o sys-wrapper.o -o $(OUTPUT_FOLDER)/hello
-	
-	@echo Linking hello...
-	@rm -f *.o
-
-insert-hello: inserter user-hello
-	@cd $(OUTPUT_FOLDER); ./inserter hello 3 $(DISK_NAME).bin
 
 user: disk insert-shell insert-clock insert-snake

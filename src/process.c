@@ -26,19 +26,16 @@ struct ProcessControlBlock _process_list[PROCESS_COUNT_MAX];
 int32_t process_create_user_process(struct EXT2DriverRequest request) {
     int32_t retcode = PROCESS_CREATE_SUCCESS; 
     
-    // 1. LIMIT CHECK
     if (process_manager_state.active_process_count >= PROCESS_COUNT_MAX) {
         retcode = PROCESS_CREATE_FAIL_MAX_PROCESS_EXCEEDED;
         goto exit_cleanup;
     }
 
-    // 2. ENTRYPOINT CHECK
     if ((uint32_t) request.buf >= KERNEL_VIRTUAL_ADDRESS_BASE) {
         retcode = PROCESS_CREATE_FAIL_INVALID_ENTRYPOINT;
         goto exit_cleanup;
     }
 
-    // 3. MEMORY CHECK (Program + Stack)
     uint32_t program_pages_needed = ceil_div(request.buffer_size, PAGE_FRAME_SIZE);
     uint32_t total_needed = program_pages_needed + USER_STACK_PAGES;
     
@@ -47,7 +44,6 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
         goto exit_cleanup;
     }
 
-    // 4. PROCESS SLOT
     int32_t p_index = process_list_get_inactive_index();
     if (p_index < 0) {
         retcode = PROCESS_CREATE_FAIL_MAX_PROCESS_EXCEEDED;
@@ -57,14 +53,12 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
     struct ProcessControlBlock *new_pcb = &(_process_list[p_index]);
     memset(new_pcb, 0x0, sizeof(struct ProcessControlBlock));
     
-    // Name Copy
     memset(&new_pcb->metadata.name, 0, sizeof(new_pcb->metadata.name));
     memcpy(&new_pcb->metadata.name, request.name, MIN(sizeof(new_pcb->metadata.name) - 1, request.name_len));
     
     new_pcb->metadata.pid = process_generate_new_pid();
     new_pcb->metadata.state = PROCESS_READY;
 
-    // 5. PAGE DIRECTORY
     struct PageDirectory* current_pd = paging_get_current_page_directory_addr();
     struct PageDirectory* new_pd = paging_create_new_page_directory();
     if (!new_pd) {
@@ -72,8 +66,6 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
         goto exit_cleanup;
     }
 
-    // 6. ALLOCATE MEMORY
-    // Program Pages
     for (uint32_t i = 0; i < program_pages_needed; i++) {
         void* vaddr = (void*)((uint32_t)request.buf + i * PAGE_FRAME_SIZE);
         if (!paging_allocate_user_page_frame(new_pd, vaddr)) {
@@ -83,7 +75,6 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
         new_pcb->memory.virtual_addr_used[new_pcb->memory.page_frame_used_count++] = vaddr;
     }
 
-    // Stack Pages
     for (uint32_t i = 0; i < USER_STACK_PAGES; i++) {
         void* vaddr = (void*)((uint32_t)USER_STACK_TOP - i * PAGE_FRAME_SIZE);
         if (!paging_allocate_user_page_frame(new_pd, vaddr)) {
@@ -93,20 +84,16 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
         new_pcb->memory.virtual_addr_used[new_pcb->memory.page_frame_used_count++] = vaddr;
     }
 
-    // 7. COMMIT SLOT
     process_manager_state._process_used[p_index] = true;
     process_manager_state.active_process_count++;
 
-    // 8. FILE READ
     char filename_buffer[32];
     memset(filename_buffer, 0, sizeof(filename_buffer));
     memcpy(filename_buffer, request.name, MIN((size_t)request.name_len, sizeof(filename_buffer)-1));
     request.name = filename_buffer;
 
-    // Switch to New Process Memory
     paging_use_page_directory(new_pd);
 
-    // Read File
     uint32_t res_code = read(request);
 
     if(!!res_code){
@@ -116,10 +103,8 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
         goto cleanup_free_allocated_pages;
     }
 
-    // Switch Back (Success)
     paging_use_page_directory(current_pd);
 
-    // 9. CONTEXT SETUP
     new_pcb->context.cpu.segment.ds = 0x20 | 0x3;
     new_pcb->context.cpu.segment.es = 0x20 | 0x3;
     new_pcb->context.cpu.segment.fs = 0x20 | 0x3;
@@ -139,7 +124,6 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
     new_pcb->metadata.state = PROCESS_READY;
     return new_pcb->metadata.pid;
 
-    // --- CLEANUP ---
     cleanup_free_allocated_pages:
         for (uint8_t j = 0; j < new_pcb->memory.page_frame_used_count; j++) {
             if (new_pcb->memory.virtual_addr_used[j] != 0) {
@@ -152,7 +136,6 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
     cleanup_free_pd:
         paging_free_page_directory(new_pd);
         
-        // Unmark the slot if we failed AFTER committing it
         if (process_manager_state._process_used[p_index]) {
             process_manager_state._process_used[p_index] = false;
             process_manager_state.active_process_count--;
