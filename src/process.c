@@ -52,7 +52,17 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
 
     new_pcb->memory.virtual_addr_used[0] = (void*)(paging_allocate_user_page_frame(new_pd, request.buf) + KERNEL_VIRTUAL_ADDRESS_BASE);
     new_pcb->memory.virtual_addr_used[1] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0xBFFFFFFC) + KERNEL_VIRTUAL_ADDRESS_BASE);
-    new_pcb->memory.page_frame_used_count = 2;
+    
+    new_pcb->memory.virtual_addr_used[2] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0x400000) + KERNEL_VIRTUAL_ADDRESS_BASE);
+    new_pcb->memory.virtual_addr_used[3] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0x800000) + KERNEL_VIRTUAL_ADDRESS_BASE);
+    new_pcb->memory.virtual_addr_used[4] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0xC00000) + KERNEL_VIRTUAL_ADDRESS_BASE);
+    new_pcb->memory.virtual_addr_used[5] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0x1000000) + KERNEL_VIRTUAL_ADDRESS_BASE);
+    new_pcb->memory.virtual_addr_used[6] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0x1400000) + KERNEL_VIRTUAL_ADDRESS_BASE);
+    new_pcb->memory.virtual_addr_used[7] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0x1800000) + KERNEL_VIRTUAL_ADDRESS_BASE);
+    new_pcb->memory.virtual_addr_used[8] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0x1C00000) + KERNEL_VIRTUAL_ADDRESS_BASE);
+    new_pcb->memory.virtual_addr_used[9] = (void*)(paging_allocate_user_page_frame(new_pd, (void*)0x2000000) + KERNEL_VIRTUAL_ADDRESS_BASE);
+    
+    new_pcb->memory.page_frame_used_count = 10;
     
     process_manager_state._process_used[p_index] = true;
     process_manager_state.active_process_count++;

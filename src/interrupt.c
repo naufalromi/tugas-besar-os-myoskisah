@@ -6,6 +6,7 @@
 #include "header/filesystem/ext2.h"
 #include "header/text/kprintf.h"
 #include "header/driver/vga.h"
+#include "header/bad_apple_kernel.h"
 
 struct TSSEntry _interrupt_tss_entry = {
     .ss0  = GDT_KERNEL_DATA_SEGMENT_SELECTOR,
@@ -57,6 +58,19 @@ void activate_keyboard_interrupt(void) {
     out(PIC1_DATA, in(PIC1_DATA) & ~(1 << IRQ_KEYBOARD));
 }
 
+void activate_timer_interrupt(void) {
+    __asm__ volatile("cli");
+    // Setup PIT to fire at 1000Hz (1ms intervals)
+    uint32_t divisor = 1193182 / 1000;  // PIT frequency / desired frequency
+    out(0x43, 0x36);  // Command: channel 0, lo/hi byte, rate generator
+    out(0x40, (uint8_t)(divisor & 0xFF));
+    out(0x40, (uint8_t)((divisor >> 8) & 0xFF));
+    
+    // Activate the timer interrupt
+    out(PIC1_DATA, in(PIC1_DATA) & ~(1 << IRQ_TIMER));
+    __asm__ volatile("sti");
+}
+
 void syscall(struct InterruptFrame frame) {
     switch (frame.cpu.general.eax) {
         // read
@@ -96,6 +110,10 @@ void syscall(struct InterruptFrame frame) {
         case 7: 
             keyboard_state_activate();
             break;
+        // bad apple
+        case 8:
+            kernel_bad_apple();
+            break;
         // clear screen
         case 9:
             framebuffer_clear();
@@ -104,12 +122,19 @@ void syscall(struct InterruptFrame frame) {
 }
 
 
+// Timer tick counter (1ms resolution at 1000Hz)
+extern volatile uint32_t timer_ticks;
+
 void main_interrupt_handler(struct InterruptFrame frame) {
     switch (frame.int_number) {
         case PAGE_FAULT:
             kprintf("Page fault handler reached\n");
             kprintf("Error code: %d\n", frame.int_stack.error_code);
             __asm__("hlt");
+            break;
+        case PIC1_OFFSET + IRQ_TIMER:
+            timer_ticks++;
+            pic_ack(IRQ_TIMER);
             break;
         case PIC1_OFFSET + IRQ_KEYBOARD:
             keyboard_isr();

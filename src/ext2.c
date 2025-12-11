@@ -183,6 +183,13 @@ void create_ext2(void){
             bgd_table.table[i].bg_free_inodes_count = INODES_PER_GROUP;
             bgd_table.table[i].bg_used_dirs_count = 0;
 
+            // Mark metadata blocks as used in bitmap for groups 1-15
+            memset(&block_bitmap, 0, sizeof(block_bitmap));
+            uint32_t metadata_blocks = 2 + INODES_TABLE_BLOCK_COUNT;
+            for (uint32_t b = 0; b < metadata_blocks; b++) {
+                block_bitmap.buf[b / 8] |= (1 << (b % 8));
+            }
+
             if (!write_to_disk(&block_bitmap, bgd_table.table[i].bg_block_bitmap, sizeof(block_bitmap))) return;
             if (!write_to_disk(&inode_bitmap, bgd_table.table[i].bg_inode_bitmap, sizeof(inode_bitmap))) return;
             if (!write_to_disk(&inode_table, bgd_table.table[i].bg_inode_table, sizeof(inode_table))) return;
@@ -201,7 +208,6 @@ void create_ext2(void){
     root->i_block[0] = superblock.s_first_data_block;
     init_directory_table(root, 2, 2);
     sync_node(root, 2);
-    if(!write_to_disk(&inode_table, 5, sizeof(struct EXT2InodeTable))) return;
 }
 
 void initialize_filesystem_ext2(void){
@@ -570,6 +576,36 @@ int8_t read(struct EXT2DriverRequest request){
                 memcpy((uint8_t*)request.buf+total_read, &buffer, bytes_to_copy);
                 total_read += bytes_to_copy;
                 bytes_remaining -= bytes_to_copy;
+            }
+        }
+    }
+
+    //triple indirect
+    if(bytes_remaining){
+        block_address = file.i_block[14];
+        uint32_t level_3_addrs[BLOCK_ADDRESS_PER_BLOCK];
+        memset(&level_3_addrs, 0, sizeof(level_3_addrs));
+        read_blocks(level_3_addrs, block_address, 1);
+        for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)); i++){
+            block_address = level_3_addrs[i];
+            if (block_address == 0 || bytes_remaining == 0) break;
+            memset(&level_2_addrs, 0, sizeof(level_2_addrs));
+            read_blocks(level_2_addrs, block_address, 1);
+            for(uint32_t j = 0; j < (BLOCK_SIZE/sizeof(uint32_t)); j++){
+                block_address = level_2_addrs[j];
+                if (block_address == 0 || bytes_remaining == 0) break;
+                memset(&level_1_addrs, 0, sizeof(level_1_addrs));
+                read_blocks(level_1_addrs, block_address, 1);
+                for(uint32_t k = 0; k < (BLOCK_SIZE/sizeof(uint32_t)); k++){
+                    block_address = level_1_addrs[k];
+                    if (block_address == 0 || bytes_remaining == 0) break;
+                    uint32_t bytes_to_copy = (bytes_remaining > BLOCK_SIZE) ? BLOCK_SIZE : bytes_remaining;
+                    memset(&buffer, 0, BLOCK_SIZE);
+                    read_blocks(&buffer, block_address, 1);
+                    memcpy((uint8_t*)request.buf+total_read, &buffer, bytes_to_copy);
+                    total_read += bytes_to_copy;
+                    bytes_remaining -= bytes_to_copy;
+                }
             }
         }
     }
@@ -1138,7 +1174,7 @@ void allocate_node_blocks(void *ptr, struct EXT2Inode *node, uint32_t prefered_b
     // single-indirect
     if (node->i_block[12] == 0) node->i_block[12] = allocate_block(prefered_bgd);
     uint32_t single_indirect_block[BLOCK_ADDRESS_PER_BLOCK];
-    if(!read_from_disk(&single_indirect_block, node->i_block[12], sizeof(single_indirect_block))) return;
+    memset(&single_indirect_block, 0, sizeof(single_indirect_block));
 
     for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; i++){
         block_address = allocate_block(prefered_bgd);
@@ -1155,20 +1191,19 @@ void allocate_node_blocks(void *ptr, struct EXT2Inode *node, uint32_t prefered_b
     // double-indirect
     if (node->i_block[13] == 0) node->i_block[13] = allocate_block(prefered_bgd);
     uint32_t double_indirect_block[BLOCK_ADDRESS_PER_BLOCK];
-    if(!read_from_disk(&double_indirect_block, node->i_block[13], sizeof(double_indirect_block))) return;
+    memset(&double_indirect_block, 0, sizeof(double_indirect_block));
 
     for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; i++){
-        block_address = allocate_block(prefered_bgd);
         if (double_indirect_block[i] == 0) double_indirect_block[i] = allocate_block(prefered_bgd);
         uint32_t current_single_indirect[BLOCK_ADDRESS_PER_BLOCK];
-        if(!read_from_disk(&current_single_indirect, double_indirect_block[i], sizeof(current_single_indirect))) return;
+        memset(&current_single_indirect, 0, sizeof(current_single_indirect));
 
         for(uint32_t j = 0; j < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; j++){
             if (current_single_indirect[j] != 0) continue; 
             uint32_t new_block_addr = allocate_block(prefered_bgd);
             current_single_indirect[j] = new_block_addr;
-            if(!write_to_disk(data, block_address, BLOCK_SIZE)) return;
-            data += BLOCK_ADDRESS_PER_BLOCK;
+            if(!write_to_disk(data, new_block_addr, BLOCK_SIZE)) return;
+            data += BLOCK_SIZE/sizeof(uint32_t);
             blocks_allocated++;
         }
 
@@ -1176,6 +1211,39 @@ void allocate_node_blocks(void *ptr, struct EXT2Inode *node, uint32_t prefered_b
     }
 
     if(!write_to_disk(&double_indirect_block, node->i_block[13], sizeof(double_indirect_block))) return;
+
+    if (blocks_allocated == blocks_to_allocate) return;
+
+    // triple-indirect
+    if (node->i_block[14] == 0) node->i_block[14] = allocate_block(prefered_bgd);
+    uint32_t triple_indirect_block[BLOCK_ADDRESS_PER_BLOCK];
+    memset(&triple_indirect_block, 0, sizeof(triple_indirect_block));
+
+    for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; i++){
+        if (triple_indirect_block[i] == 0) triple_indirect_block[i] = allocate_block(prefered_bgd);
+        uint32_t current_double_indirect[BLOCK_ADDRESS_PER_BLOCK];
+        memset(&current_double_indirect, 0, sizeof(current_double_indirect));
+
+        for(uint32_t j = 0; j < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; j++){
+            if (current_double_indirect[j] == 0) current_double_indirect[j] = allocate_block(prefered_bgd);
+            uint32_t current_single_indirect[BLOCK_ADDRESS_PER_BLOCK];
+            memset(&current_single_indirect, 0, sizeof(current_single_indirect));
+
+            for(uint32_t k = 0; k < BLOCK_ADDRESS_PER_BLOCK && blocks_allocated < blocks_to_allocate; k++){
+                uint32_t new_block_addr = allocate_block(prefered_bgd);
+                current_single_indirect[k] = new_block_addr;
+                if(!write_to_disk(data, new_block_addr, BLOCK_SIZE)) return;
+                data += BLOCK_SIZE/sizeof(uint32_t);
+                blocks_allocated++;
+            }
+
+            if(!write_to_disk(&current_single_indirect, current_double_indirect[j], sizeof(current_single_indirect))) return;
+        }
+
+        if(!write_to_disk(&current_double_indirect, triple_indirect_block[i], sizeof(current_double_indirect))) return;
+    }
+
+    if(!write_to_disk(&triple_indirect_block, node->i_block[14], sizeof(triple_indirect_block))) return;
 }
 
 void sync_node(struct EXT2Inode *node, uint32_t inode) {

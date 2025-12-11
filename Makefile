@@ -68,7 +68,7 @@ iso: kernel
 	@rm -r $(OUTPUT_FOLDER)/iso/
 
 disk:
-	@qemu-img create -f raw $(OUTPUT_FOLDER)/$(DISK_NAME).bin 4M
+	@qemu-img create -f raw $(OUTPUT_FOLDER)/$(DISK_NAME).bin 64M
 
 inserter:
 	@$(CC) -Wno-builtin-declaration-mismatch -g -I$(SOURCE_FOLDER) \
@@ -94,3 +94,7 @@ user-shell:
 insert-shell: inserter user-shell
 	@echo Inserting shell into root directory... root inode is 2
 	@cd $(OUTPUT_FOLDER); ./inserter shell 2 $(DISK_NAME).bin
+
+insert-bad-apple: inserter
+	@echo Inserting bad apple video into /bad_apple.dat
+	@cd $(OUTPUT_FOLDER); ./inserter bad_apple.dat 2 $(DISK_NAME).bin --replace

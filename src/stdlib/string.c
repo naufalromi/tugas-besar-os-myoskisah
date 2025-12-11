@@ -56,3 +56,11 @@ void strncpy(char* dest, char* src, int n) {
     for (int i = 0; i < n; i++) dest[i] = src[i];
     dest[n] = '\0';
 }
+
+int strcmp(const char *s1, const char *s2) {
+    while (*s1 && (*s1 == *s2)) {
+        s1++;
+        s2++;
+    }
+    return *(const unsigned char*)s1 - *(const unsigned char*)s2;
+}

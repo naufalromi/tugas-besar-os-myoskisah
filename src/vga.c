@@ -25,87 +25,131 @@ static inline uint8_t* get_active_buffer() {
 #define VGA_PORT_DATA 0x3C9
 
 void screen_swap() {
-    // Copy current buffer to display
-    uint8_t* buffer = get_active_buffer();
-    memcpy(VGA_FRAMEBUFFER, buffer, SCREEN_SIZE);
-    // Don't flip - keep writing to same buffer
+    // In planar mode, we draw directly to VGA memory
+    // No buffer copying needed
 }
 
 void screen_clear(uint8_t color) {
     uint8_t* buffer = get_active_buffer();
-    memset(buffer, color, SCREEN_SIZE);
-    memset(VGA_FRAMEBUFFER, color, SCREEN_SIZE);
+    memset(buffer, 0, SCREEN_SIZE);
+    
+    // For planar mode, write to each plane separately
+    volatile uint8_t *vga = VGA_FRAMEBUFFER;
+    
+    for (uint8_t plane = 0; plane < 4; plane++) {
+        // Select plane via Map Mask
+        out(0x3C4, 0x02);
+        out(0x3C5, 1 << plane);
+        
+        // Fill with 0xFF if plane bit is set in color, else 0x00
+        uint8_t fill = (color & (1 << plane)) ? 0xFF : 0x00;
+        memset((void*)vga, fill, SCREEN_SIZE);
+    }
+    
+    // Restore Map Mask to all planes
+    out(0x3C4, 0x02);
+    out(0x3C5, 0x0F);
 }
 
-static void vga_write_regs(uint16_t port, uint8_t index, uint8_t value) {
-    out(port, index);
-    out(port + 1, value);
-}
+// Unused helper function
+// static void vga_write_regs(uint16_t port, uint8_t index, uint8_t value) {
+//     out(port, index);
+//     out(port + 1, value);
+// }
 
 static void setup_vga_mode13h() {
-    // Miscellaneous output - configure for graphics mode
-    out(0x3C2, 0xE3);  // Changed to E3 for Mode X timing
+    // VGA Mode 12h: 640x480 16-color planar mode
+    out(0x3C2, 0xE3);  // Misc Output: 25MHz clock
     
-    // Configure sequencer for linear 256-color mode
-    vga_write_regs(0x3C4, 0x00, 0x03);
-    vga_write_regs(0x3C4, 0x01, 0x01);
-    vga_write_regs(0x3C4, 0x02, 0x0F);
-    vga_write_regs(0x3C4, 0x03, 0x00);
-    vga_write_regs(0x3C4, 0x04, 0x0E);
+    // Sequencer
+    out(0x3C4, 0x00); out(0x3C5, 0x03);  // Reset
+    out(0x3C4, 0x01); out(0x3C5, 0x01);  // Clocking mode
+    out(0x3C4, 0x02); out(0x3C5, 0x0F);  // Map mask (all planes)
+    out(0x3C4, 0x03); out(0x3C5, 0x00);  // Character map
+    out(0x3C4, 0x04); out(0x3C5, 0x06);  // Memory mode: planar, no odd/even
     
-    // Unlock CRTC registers and set for 240 lines
-    vga_write_regs(0x3D4, 0x11, 0x00);
+    // Unlock CRTC registers
+    out(0x3D4, 0x11); out(0x3D5, 0x0E);
     
-    // CRTC registers for 320x240 (double-scanned)
-    vga_write_regs(0x3D4, 0x00, 0x5F);  // Horizontal total
-    vga_write_regs(0x3D4, 0x01, 0x4F);  // Horizontal display end (320/4 = 80 - 1 = 0x4F)
-    vga_write_regs(0x3D4, 0x02, 0x50);  // Start horizontal blanking
-    vga_write_regs(0x3D4, 0x03, 0x82);  // End horizontal blanking
-    vga_write_regs(0x3D4, 0x04, 0x54);  // Start horizontal retrace
-    vga_write_regs(0x3D4, 0x05, 0x80);  // End horizontal retrace
-    vga_write_regs(0x3D4, 0x06, 0x0D);  // Vertical total (low)
-    vga_write_regs(0x3D4, 0x07, 0x3E);  // Overflow register
-    vga_write_regs(0x3D4, 0x08, 0x00);  // Preset row scan
-    vga_write_regs(0x3D4, 0x09, 0x41);  // Maximum scan line (double-scan bit set)
-    vga_write_regs(0x3D4, 0x10, 0xEA);  // Vertical retrace start
-    vga_write_regs(0x3D4, 0x11, 0xAC);  // Vertical retrace end
-    vga_write_regs(0x3D4, 0x12, 0xDF);  // Vertical display end (240 - 1 = 0xDF)
-    vga_write_regs(0x3D4, 0x13, 0x28);  // Logical width (320/8 = 40 = 0x28)
-    vga_write_regs(0x3D4, 0x14, 0x00);  // Underline location
-    vga_write_regs(0x3D4, 0x15, 0xE7);  // Start vertical blanking
-    vga_write_regs(0x3D4, 0x16, 0x04);  // End vertical blanking
-    vga_write_regs(0x3D4, 0x17, 0xE3);  // Mode control
+    // CRTC - 640x480 @ 60Hz
+    out(0x3D4, 0x00); out(0x3D5, 0x5F);  // Horizontal total
+    out(0x3D4, 0x01); out(0x3D5, 0x4F);  // Horizontal display end
+    out(0x3D4, 0x02); out(0x3D5, 0x50);  // Horizontal blank start
+    out(0x3D4, 0x03); out(0x3D5, 0x82);  // Horizontal blank end
+    out(0x3D4, 0x04); out(0x3D5, 0x54);  // Horizontal retrace start
+    out(0x3D4, 0x05); out(0x3D5, 0x80);  // Horizontal retrace end
+    out(0x3D4, 0x06); out(0x3D5, 0x0B);  // Vertical total
+    out(0x3D4, 0x07); out(0x3D5, 0x3E);  // Overflow
+    out(0x3D4, 0x08); out(0x3D5, 0x00);  // Preset row scan
+    out(0x3D4, 0x09); out(0x3D5, 0x40);  // Max scan line
+    out(0x3D4, 0x10); out(0x3D5, 0xEA);  // Vertical retrace start
+    out(0x3D4, 0x11); out(0x3D5, 0x8C);  // Vertical retrace end
+    out(0x3D4, 0x12); out(0x3D5, 0xDF);  // Vertical display end (479)
+    out(0x3D4, 0x13); out(0x3D5, 0x28);  // Offset = 40
+    out(0x3D4, 0x14); out(0x3D5, 0x00);  // Underline location
+    out(0x3D4, 0x15); out(0x3D5, 0xE7);  // Vertical blank start
+    out(0x3D4, 0x16); out(0x3D5, 0x04);  // Vertical blank end
+    out(0x3D4, 0x17); out(0x3D5, 0xE3);  // Mode control
     
-    // Graphics controller for 256-color linear addressing
-    vga_write_regs(0x3CE, 0x05, 0x40);
-    vga_write_regs(0x3CE, 0x06, 0x05);
+    // Graphics controller - planar mode
+    out(0x3CE, 0x00); out(0x3CF, 0x00);  // Set/reset
+    out(0x3CE, 0x01); out(0x3CF, 0x00);  // Enable set/reset
+    out(0x3CE, 0x02); out(0x3CF, 0x00);  // Color compare
+    out(0x3CE, 0x03); out(0x3CF, 0x00);  // Data rotate
+    out(0x3CE, 0x04); out(0x3CF, 0x00);  // Read map select
+    out(0x3CE, 0x05); out(0x3CF, 0x00);  // Graphics mode
+    out(0x3CE, 0x06); out(0x3CF, 0x05);  // Misc: A0000h graphics mode
+    out(0x3CE, 0x07); out(0x3CF, 0x0F);  // Color don't care
+    out(0x3CE, 0x08); out(0x3CF, 0xFF);  // Bit mask
     
-    // Attribute controller setup
-    in(0x3DA);
-    out(0x3C0, 0x10);
-    out(0x3C0, 0x41);
-    out(0x3C0, 0x20);
+    // Attribute controller
+    (void)in(0x3DA);  // Reset flip-flop
+    
+    // Set palette registers to identity mapping (0-15 -> 0-15)
+    for (uint8_t i = 0; i < 16; i++) {
+        out(0x3C0, i);      // Select palette register i
+        out(0x3C0, i);      // Map to palette index i
+    }
+    
+    out(0x3C0, 0x10); out(0x3C0, 0x01);  // Mode: graphics
+    out(0x3C0, 0x11); out(0x3C0, 0x00);  // Overscan
+    out(0x3C0, 0x12); out(0x3C0, 0x0F);  // Color plane enable
+    out(0x3C0, 0x13); out(0x3C0, 0x00);  // Horiz pel panning
+    out(0x3C0, 0x14); out(0x3C0, 0x00);  // Color select
+    out(0x3C0, 0x20);  // Enable video
+    
+    screen_clear(0);
 }
 
 static void initialize_palette() {
+    // Standard 16-color EGA/VGA palette for Mode 12h
+    const uint8_t default_palette[16][3] = {
+        {0x00, 0x00, 0x00}, // 0: Black
+        {0x00, 0x00, 0x2A}, // 1: Blue
+        {0x00, 0x2A, 0x00}, // 2: Green
+        {0x00, 0x2A, 0x2A}, // 3: Cyan
+        {0x2A, 0x00, 0x00}, // 4: Red
+        {0x2A, 0x00, 0x2A}, // 5: Magenta
+        {0x2A, 0x15, 0x00}, // 6: Brown
+        {0x2A, 0x2A, 0x2A}, // 7: Light Gray
+        {0x15, 0x15, 0x15}, // 8: Dark Gray
+        {0x15, 0x15, 0x3F}, // 9: Light Blue
+        {0x15, 0x3F, 0x15}, // A: Light Green
+        {0x15, 0x3F, 0x3F}, // B: Light Cyan
+        {0x3F, 0x15, 0x15}, // C: Light Red
+        {0x3F, 0x15, 0x3F}, // D: Light Magenta
+        {0x3F, 0x3F, 0x15}, // E: Yellow
+        {0x3F, 0x3F, 0x3F}  // F: White
+    };
+    
     out(VGA_PORT_MASK, 0xFF);
     out(VGA_PORT_WRITE, 0);
     
-    // Generate 256-color palette using RRRGGGBB format
-    for (uint16_t idx = 0; idx < 255; idx++) {
-        uint8_t red = (((idx >> 5) & 0x7) * 256 / 8) / 4;
-        uint8_t green = (((idx >> 2) & 0x7) * 256 / 8) / 4;
-        uint8_t blue = (((idx >> 0) & 0x3) * 256 / 4) / 4;
-        
-        out(VGA_PORT_DATA, red);
-        out(VGA_PORT_DATA, green);
-        out(VGA_PORT_DATA, blue);
+    for (uint8_t i = 0; i < 16; i++) {
+        out(VGA_PORT_DATA, default_palette[i][0]);
+        out(VGA_PORT_DATA, default_palette[i][1]);
+        out(VGA_PORT_DATA, default_palette[i][2]);
     }
-
-    // Color index 255 reserved for white
-    out(VGA_PORT_DATA, 0x3F);
-    out(VGA_PORT_DATA, 0x3F);
-    out(VGA_PORT_DATA, 0x3F);
 }
 
 void screen_init() {
@@ -181,7 +225,7 @@ static const uint8_t vga_font_8x8[128][8] = {
     ['\\'] = { 0x03, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x40, 0x00},
     [']'] = { 0x1E, 0x18, 0x18, 0x18, 0x18, 0x18, 0x1E, 0x00},
     ['^'] = { 0x08, 0x1C, 0x36, 0x63, 0x00, 0x00, 0x00, 0x00},
-    ['_'] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF},
+    ['_'] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF},
     ['`'] = { 0x0C, 0x0C, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00},
     ['a'] = { 0x00, 0x00, 0x1E, 0x30, 0x3E, 0x33, 0x6E, 0x00},
     ['b'] = { 0x07, 0x06, 0x06, 0x3E, 0x66, 0x66, 0x3B, 0x00},
@@ -220,17 +264,18 @@ void vga_putchar(char c, uint8_t x, uint8_t y, uint8_t color) {
     if (char_idx >= 128) return;
     
     const uint8_t *glyph = vga_font_8x8[char_idx];
-    uint8_t *buffer = get_active_buffer();
     
+    // Draw character with proper foreground and background
     for (uint8_t row = 0; row < 8; row++) {
         uint8_t line = glyph[row];
-        uint16_t offset = ((y + row) * SCREEN_WIDTH) + x;
         
         for (uint8_t col = 0; col < 8; col++) {
-            if (line & (1 << col)) {
-                buffer[offset + col] = color;
+            // Check bit from LSB to MSB (bit 7 = leftmost pixel)
+            if (line & (1 << (col))) {
+                draw_pixel(color, x + col, y + row);
             } else {
-                buffer[offset + col] = 0; // Clear background
+                // Draw black background
+                draw_pixel(0x00, x + col, y + row);
             }
         }
     }

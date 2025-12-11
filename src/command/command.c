@@ -1,5 +1,6 @@
 #include "../header/command/command.h"
 #include "../header/stdlib/string.h"
+#include "../header/driver/vga.h"
 
 int get_next_token(char** ptr, char* token) {
     char* p = *ptr;
@@ -938,4 +939,19 @@ void grep(char *argument) {
     if (!found_any) {
         // Silent if not found, standard UNIX behavior
     }
+}
+
+// Simple busy-wait delay (approximate timing)
+void delay_frame(uint32_t cycles) {
+    volatile uint32_t count = cycles;
+    while (count > 0) {
+        count--;
+    }
+}
+
+void bad_apple(char *argument) {
+    (void)argument;
+    
+    // Just call the animation
+    syscall(8, 0, 0, 0);
 }

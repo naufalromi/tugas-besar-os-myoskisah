@@ -67,4 +67,13 @@ int strlen(char* c);
  */
 void strncpy(char* dest, char* src, int n);
 
+/**
+ * 
+ * @param s1 Pointer to first string
+ * @param s2 Pointer to second string
+ * 
+ * @return Integer as error code, zero for equality, non-zero for inequality
+*/
+int strcmp(const char *s1, const char *s2);
+
 #endif

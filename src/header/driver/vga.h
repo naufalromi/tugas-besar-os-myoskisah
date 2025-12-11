@@ -3,10 +3,10 @@
 
 #include <stdint.h>
 
-// Display dimensions for Mode 13h (modified to 320x240)
-#define SCREEN_WIDTH 320
-#define SCREEN_HEIGHT 240
-#define SCREEN_SIZE (SCREEN_WIDTH * SCREEN_HEIGHT)
+// Display dimensions for Mode 13h (modified to 640x240)
+#define SCREEN_WIDTH 640
+#define SCREEN_HEIGHT 480
+#define SCREEN_SIZE (SCREEN_WIDTH * SCREEN_HEIGHT / 8)  // 16-color planar: 8 pixels per byte
 
 // Color manipulation macros for RRRGGGBB format
 #define RGB_TO_COLOR(_r, _g, _b) ((uint8_t)( \
@@ -46,8 +46,63 @@ extern uint8_t _sback;
 
 #define get_screen_buffer() (_sbuffers[_sback])
 
-#define draw_pixel(_pixel, _x, _y) \
-    (_sbuffers[_sback][((_y) * SCREEN_WIDTH + (_x))] = (_pixel))
+// For planar mode: write to specific planes
+static inline void draw_pixel(uint8_t color, uint16_t x, uint16_t y) {
+    if (x >= SCREEN_WIDTH || y >= SCREEN_HEIGHT) return;
+    
+    volatile uint8_t *vga = (volatile uint8_t *)0xC00A0000;
+    uint32_t offset = y * (SCREEN_WIDTH / 8) + (x / 8);
+    uint8_t bit = 0x80 >> (x & 7);
+    
+    // Ensure color is in valid 4-bit range
+    color &= 0x0F;
+    
+    // Write to each plane based on color bits
+    for (uint8_t plane = 0; plane < 4; plane++) {
+        // Set Read Map Select to read from current plane (Graphics Controller 0x04)
+        __asm__ volatile(
+            "movb $0x04, %%al\n"
+            "movw $0x3CE, %%dx\n"
+            "outb %%al, %%dx\n"
+            "incw %%dx\n"
+            "movb %0, %%al\n"
+            "outb %%al, %%dx"
+            : : "r"(plane) : "al", "dx"
+        );
+        
+        // Read current value from this plane
+        uint8_t old = vga[offset];
+        
+        // Set Map Mask to write to current plane (Sequencer 0x02)
+        __asm__ volatile(
+            "movb $0x02, %%al\n"
+            "movw $0x3C4, %%dx\n"
+            "outb %%al, %%dx\n"
+            "incw %%dx\n"
+            "movb %0, %%al\n"
+            "outb %%al, %%dx"
+            : : "r"((uint8_t)(1 << plane)) : "al", "dx"
+        );
+        
+        // Modify and write back
+        if (color & (1 << plane)) {
+            vga[offset] = old | bit;  // Set bit
+        } else {
+            vga[offset] = old & ~bit; // Clear bit
+        }
+    }
+    
+    // Restore Map Mask to all planes
+    __asm__ volatile(
+        "movb $0x02, %%al\n"
+        "movw $0x3C4, %%dx\n"
+        "outb %%al, %%dx\n"
+        "incw %%dx\n"
+        "movb $0x0F, %%al\n"
+        "outb %%al, %%dx"
+        : : : "al", "dx"
+    );
+}
 
 #define read_pixel(_x, _y) \
     (get_screen_buffer()[(_y) * SCREEN_WIDTH + (_x)])

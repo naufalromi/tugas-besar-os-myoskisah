@@ -10,12 +10,12 @@
 
 /* -- IF2130 File System constants -- */
 #define BOOT_SECTOR 0 // legacy from FAT32 filesystem IF2130 OS
-#define DISK_SPACE 4194304u // 4MB disk space (because our disk or storage.bin is 4MB)
+#define DISK_SPACE 67108864u // 64MB disk space (because our disk or storage.bin is 64MB)
 #define EXT2_SUPER_MAGIC 0xEF53 // this indicating that the filesystem used by OS is ext2
 #define INODE_SIZE sizeof(struct EXT2Inode) // size of inode
 #define INODES_PER_TABLE (BLOCK_SIZE / INODE_SIZE) // number of inode per block (512 / )
-#define GROUPS_COUNT (BLOCK_SIZE / sizeof(struct EXT2BlockGroupDescriptor)) / 2u // number of groups in the filesystem
-#define BLOCKS_PER_GROUP (DISK_SPACE / BLOCK_SIZE / GROUPS_COUNT) // number of blocks per group
+#define GROUPS_COUNT (BLOCK_SIZE / sizeof(struct EXT2BlockGroupDescriptor)) // 16 groups (max that fits in 1 block BGD table)
+#define BLOCKS_PER_GROUP (BLOCK_SIZE * 8) // number of blocks per group (limited by bitmap: 512 bytes * 8 bits = 4096 blocks)
 #define INODES_TABLE_BLOCK_COUNT 16u 
 #define INODES_PER_GROUP (INODES_PER_TABLE * INODES_TABLE_BLOCK_COUNT) // number of inodes per group
 #define INODE_TABLE_SIZE INODES_TABLE_BLOCK_COUNT*BLOCK_SIZE // in bytes
@@ -178,6 +178,8 @@ struct EXT2Inode
      *  
      */
     uint32_t i_block[15];
+
+    uint8_t _padding[58]; // Pad to 128 bytes total (2+4+4+60+58=128)
 
 }__attribute__((packed));
 

@@ -9,16 +9,78 @@
 static uint8_t cursor_row = 0;
 static uint8_t cursor_col = 0;
 static uint8_t saved_col[25];
+static uint8_t prev_cursor_row = 0;
+static uint8_t prev_cursor_col = 0;
 
 #define CHAR_WIDTH 8
 #define CHAR_HEIGHT 8
 #define TEXT_COLS (SCREEN_WIDTH / CHAR_WIDTH)
 #define TEXT_ROWS (SCREEN_HEIGHT / CHAR_HEIGHT)
 
+void draw_cursor() {
+    volatile uint8_t *vga = (volatile uint8_t *)0xC00A0000;
+    
+    // Clear old cursor position (draw 8 black pixels)
+    if (prev_cursor_row < TEXT_ROWS && prev_cursor_col < TEXT_COLS) {
+        uint16_t old_x = prev_cursor_col * CHAR_WIDTH;
+        uint16_t old_y = prev_cursor_row * CHAR_HEIGHT + CHAR_HEIGHT - 1;
+        uint32_t offset = old_y * (SCREEN_WIDTH / 8) + (old_x / 8);
+        
+        // Write black to all planes (faster batched approach)
+        for (uint8_t plane = 0; plane < 4; plane++) {
+            __asm__ volatile(
+                "movb $0x02, %%al\n"
+                "movw $0x3C4, %%dx\n"
+                "outb %%al, %%dx\n"
+                "incw %%dx\n"
+                "movb %0, %%al\n"
+                "outb %%al, %%dx"
+                : : "r"((uint8_t)(1 << plane)) : "al", "dx"
+            );
+            vga[offset] = 0x00;
+        }
+    }
+    
+    // Draw new cursor (8 white pixels)
+    uint16_t x = cursor_col * CHAR_WIDTH;
+    uint16_t y = cursor_row * CHAR_HEIGHT + CHAR_HEIGHT - 1;
+    uint32_t offset = y * (SCREEN_WIDTH / 8) + (x / 8);
+    
+    // Write white to all planes
+    for (uint8_t plane = 0; plane < 4; plane++) {
+        __asm__ volatile(
+            "movb $0x02, %%al\n"
+            "movw $0x3C4, %%dx\n"
+            "outb %%al, %%dx\n"
+            "incw %%dx\n"
+            "movb %0, %%al\n"
+            "outb %%al, %%dx"
+            : : "r"((uint8_t)(1 << plane)) : "al", "dx"
+        );
+        vga[offset] = 0xFF;
+    }
+    
+    // Restore Map Mask to all planes
+    __asm__ volatile(
+        "movb $0x02, %%al\n"
+        "movw $0x3C4, %%dx\n"
+        "outb %%al, %%dx\n"
+        "incw %%dx\n"
+        "movb $0x0F, %%al\n"
+        "outb %%al, %%dx"
+        : : : "al", "dx"
+    );
+    
+    // Update previous cursor position
+    prev_cursor_row = cursor_row;
+    prev_cursor_col = cursor_col;
+}
+
 void framebuffer_set_cursor(uint8_t r, uint8_t c) {
     if (r < TEXT_ROWS && c < TEXT_COLS) {
         cursor_row = r;
         cursor_col = c;
+        draw_cursor();
     }
 }
 
@@ -43,7 +105,10 @@ void putc(char c, uint32_t color){
         saved_col[cursor_row] = cursor_col;
         cursor_col = 0;
         cursor_row++;
-        if (cursor_row >= TEXT_ROWS) cursor_row = TEXT_ROWS - 1;
+        if (cursor_row >= TEXT_ROWS) {
+            cursor_row = TEXT_ROWS - 1;
+            // Don't move cursor awkwardly, just stay at last row
+        }
         framebuffer_set_cursor(cursor_row, cursor_col);
         break;
     case '\t':

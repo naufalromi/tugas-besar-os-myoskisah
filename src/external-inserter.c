@@ -5,7 +5,6 @@
 
 #include "header/filesystem/ext2.h"
 #include "header/driver/disk.h"
-#include "header/stdlib/string.h"
 
 // Global variable
 uint8_t *image_storage;
@@ -41,22 +40,25 @@ int main(int argc, char *argv[]) {
     if (argc >= 5 && strcmp(argv[4], "--replace") == 0)
         is_replace = true;
 
-    // Read storage into memory, requiring 4 MB memory
-    image_storage = malloc(4*1024*1024);
-    file_buffer   = malloc(4*1024*1024);
-    FILE *fptr    = fopen(argv[3], "r");
-    fread(image_storage, 4*1024*1024, 1, fptr);
+    // Read storage into memory, requiring 64 MB memory
+    image_storage = malloc(64*1024*1024);
+    file_buffer   = malloc(64*1024*1024);
+    FILE *fptr    = fopen(argv[3], "rb");  // Use "rb" for binary mode
+    size_t read_count = fread(image_storage, 1, 64*1024*1024, fptr);
+    printf("Storage file: read %zu bytes\n", read_count);
     fclose(fptr);
 
-    // Read target file, assuming file is less than 4 MiB
-    FILE *fptr_target = fopen(argv[1], "r");
+    // Read target file, assuming file is less than 64 MiB
+    FILE *fptr_target = fopen(argv[1], "rb");  // Use "rb" for binary mode
     size_t filesize   = 0;
     if (fptr_target == NULL)
         filesize = 0;
     else {
-        fread(file_buffer, 4*1024*1024, 1, fptr_target);
         fseek(fptr_target, 0, SEEK_END);
         filesize = ftell(fptr_target);
+        fseek(fptr_target, 0, SEEK_SET);
+        size_t read_size = fread(file_buffer, 1, filesize, fptr_target);
+        printf("Target file: read %zu bytes (expected %zu)\n", read_size, filesize);
         fclose(fptr_target);
     }
 
@@ -76,7 +78,12 @@ int main(int argc, char *argv[]) {
     request.name = name;
     request.name_len = strlen(name);
     request.is_directory = false;
-    sscanf(argv[2], "%u", &request.parent_inode);
+    
+    // Use temporary variable to avoid unaligned pointer warning
+    uint32_t parent_inode_tmp;
+    sscanf(argv[2], "%u", &parent_inode_tmp);
+    request.parent_inode = parent_inode_tmp;
+    
     sscanf(argv[1], "%s", request.name);
 
     reqread = request;
@@ -115,9 +122,8 @@ int main(int argc, char *argv[]) {
     else
         puts("Error: Unknown error");
 
-    // Write image in memory into original, overwrite them
     fptr = fopen(argv[3], "w");
-    fwrite(image_storage, 4 * 1024 * 1024, 1, fptr);
+    fwrite(image_storage, 64 * 1024 * 1024, 1, fptr);
     fclose(fptr);
 
     return 0;

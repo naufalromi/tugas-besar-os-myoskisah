@@ -88,6 +88,11 @@ void run_command(char command[]){
     else if ((cmd_len = is_command(&command[i], "clear"))) {
         syscall(9, 0, 0, 0);
     } 
+    else if ((cmd_len = is_command(&command[i], "bad_apple"))) {
+        i += cmd_len;
+        while (command[i] == ' ') i++;
+        bad_apple(&command[i]);
+    } 
     else {
         puts_user("Unknown command: ", RED);
         puts_user(&command[i], RED);
