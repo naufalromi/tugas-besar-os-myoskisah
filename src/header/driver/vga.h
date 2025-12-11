@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-// Display dimensions for Mode 13h (modified to 640x240)
+// Display dimensions for Mode 13h (modified to 640x480)
 #define SCREEN_WIDTH 640
 #define SCREEN_HEIGHT 480
 #define SCREEN_SIZE (SCREEN_WIDTH * SCREEN_HEIGHT / 8)  // 16-color planar: 8 pixels per byte
@@ -130,7 +130,7 @@ void screen_clear(uint8_t color);
 void screen_init();
 
 // Text rendering functions
-void vga_putchar(char c, uint8_t x, uint8_t y, uint8_t color);
-void vga_draw_string(const char *str, uint8_t x, uint8_t y, uint8_t color);
+void vga_putchar(char c, uint16_t x, uint16_t y, uint8_t color);
+void vga_draw_string(const char *str, uint16_t x, uint16_t y, uint8_t color);
 
 #endif

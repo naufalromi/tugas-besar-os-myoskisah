@@ -83,7 +83,7 @@ void framebuffer_set_cursor(uint8_t r, uint8_t c) {
 }
 
 void framebuffer_write(uint8_t row, uint8_t col, char c, uint8_t fg, uint8_t bg) {
-    (void)bg; // Graphics mode doesn't use background color per character
+    (void)bg;
     
     if (row < TEXT_ROWS && col < TEXT_COLS) {
         vga_putchar(c, col * CHAR_WIDTH, row * CHAR_HEIGHT, fg);
@@ -105,7 +105,6 @@ void putc(char c, uint32_t color){
         cursor_row++;
         if (cursor_row >= TEXT_ROWS) {
             cursor_row = TEXT_ROWS - 1;
-            // Don't move cursor awkwardly, just stay at last row
         }
         framebuffer_set_cursor(cursor_row, cursor_col);
         break;

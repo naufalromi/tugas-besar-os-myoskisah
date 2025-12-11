@@ -44,7 +44,7 @@ void putc_user(char c, uint8_t color) {
     }
 
     // Basic Scrolling (Clear screen if we hit bottom)
-    if (cursor_row >= 25) {
+    if (cursor_row >= 60) {  // 640x480 with 8x8 chars = 80x60 grid
         cursor_row = 0;
         cursor_col = 0;
         syscall(9, 0, 0, 0); // Clear Screen

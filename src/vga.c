@@ -259,7 +259,7 @@ static const uint8_t vga_font_8x8[128][8] = {
     ['~'] = { 0x6E, 0x3B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
 };
 
-void vga_putchar(char c, uint8_t x, uint8_t y, uint8_t color) {
+void vga_putchar(char c, uint16_t x, uint16_t y, uint8_t color) {
     uint8_t char_idx = (uint8_t)c;
     if (char_idx >= 128) return;
     
@@ -271,7 +271,7 @@ void vga_putchar(char c, uint8_t x, uint8_t y, uint8_t color) {
         
         for (uint8_t col = 0; col < 8; col++) {
             // Check bit from LSB to MSB (bit 7 = leftmost pixel)
-            if (line & (1 << (col))) {
+            if (line & (1 << col)) {
                 draw_pixel(color, x + col, y + row);
             } else {
                 // Draw black background
@@ -281,7 +281,7 @@ void vga_putchar(char c, uint8_t x, uint8_t y, uint8_t color) {
     }
 }
 
-void vga_draw_string(const char *str, uint8_t x, uint8_t y, uint8_t color) {
+void vga_draw_string(const char *str, uint16_t x, uint16_t y, uint8_t color) {
     uint16_t cur_x = x;
     
     while (*str) {

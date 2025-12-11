@@ -1009,7 +1009,7 @@ void grep(char *argument) {
     char *content = (char*)buffer;
     char *line_start = content;
 
-    buffer[4095] = '\0'; 
+    buffer[0x800 - 1] = '\0'; 
 
     while (*line_start != '\0') {
         char *line_end = line_start;

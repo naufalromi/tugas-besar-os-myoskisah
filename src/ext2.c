@@ -618,7 +618,6 @@ int8_t read(struct EXT2DriverRequest request){
         }
     }
 
-    kprintf("[READ] Finished. Total read: %d, Expected: %d\n", total_read, file.i_size);
     if (total_read != file.i_size) return -1;
     return 0;
 }
