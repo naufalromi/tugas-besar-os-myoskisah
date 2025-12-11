@@ -47,6 +47,7 @@ kernel:
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/process.c -o $(OUTPUT_FOLDER)/process.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/scheduler.c -o $(OUTPUT_FOLDER)/scheduler.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/vga.c -o $(OUTPUT_FOLDER)/vga.o
+	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/bad_apple.c -o $(OUTPUT_FOLDER)/bad_apple.o
 	@$(LIN) $(LFLAGS) bin/*.o -o $(OUTPUT_FOLDER)/kernel
 	@echo Linking object files and generate elf32...
 	@rm -f *.o
