@@ -14,9 +14,6 @@ char history[MAX_HISTORY_SIZE][MAX_COMMAND_SIZE];
 int history_count = 0;
 int current_history_index = -1;
 
-// --- STATEFUL WRAPPERS ---
-// These functions manage the cursor position and call the stateless sys-wrapper
-
 void putc_user(char c, uint8_t color) {
     if (c == '\n') {
         cursor_row++;
@@ -30,12 +27,9 @@ void putc_user(char c, uint8_t color) {
         }
     } 
     else {
-        // Print character using the stateless system call
         putc(c, color, cursor_row, cursor_col);
-        
-        // Advance cursor
         cursor_col++;
-        if (cursor_col >= 80) { // Line wrap
+        if (cursor_col >= 80) { 
             cursor_col = 0;
             cursor_row++;
         }
@@ -43,11 +37,10 @@ void putc_user(char c, uint8_t color) {
         set_cursor(cursor_row, cursor_col);
     }
 
-    // Basic Scrolling (Clear screen if we hit bottom)
     if (cursor_row >= 25) {
         cursor_row = 0;
         cursor_col = 0;
-        syscall(9, 0, 0, 0); // Clear Screen
+        syscall(9, 0, 0, 0); 
     }
 }
 
@@ -57,8 +50,6 @@ void puts_user(char *str, uint8_t color) {
         str++;
     }
 }
-
-// --- COMMAND HANDLING ---
 
 int is_command(char *input, char *cmd_str) {
     int len = strlen(cmd_str);
@@ -220,11 +211,7 @@ int main(void) {
 
     while (true) {
         buf = getc();
-
-        // 1. Check for invalid input
         if (buf == 0) continue;
-
-        // 1.5. Handle TAB (autocomplete)
         if (buf == '\t') {
             // Extract current prefix (everything typed so far)
             char current_prefix[256];
@@ -287,7 +274,6 @@ int main(void) {
                     putc_user(command[i], WHITE);
                 }
             } else if (has_space && prefix_len > last_space_pos) {
-                // ===== FILE/DIRECTORY AUTOCOMPLETE =====
                 // Extract the argument part (after the space)
                 char arg_prefix[256];
                 int arg_len = prefix_len - last_space_pos;
