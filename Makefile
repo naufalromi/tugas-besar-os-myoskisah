@@ -42,7 +42,6 @@ kernel:
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/disk.c -o $(OUTPUT_FOLDER)/disk.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/ext2.c -o $(OUTPUT_FOLDER)/ext2.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/stdlib/string.c -o $(OUTPUT_FOLDER)/string.o
-	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/kprintf.c -o $(OUTPUT_FOLDER)/kprintf.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/paging.c -o $(OUTPUT_FOLDER)/paging.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/cmos.c -o $(OUTPUT_FOLDER)/cmos.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/process.c -o $(OUTPUT_FOLDER)/process.o
@@ -95,7 +94,6 @@ user-shell:
 	@rm -f *.o
 
 insert-shell: inserter user-shell
-	@echo Inserting shell into root directory... root inode is 2
 	@cd $(OUTPUT_FOLDER); ./inserter shell 2 $(DISK_NAME).bin
 
 user-clock:
@@ -111,7 +109,6 @@ user-clock:
 	@rm -f *.o
 
 insert-clock: inserter user-clock
-	@echo Inserting clock into root directory...
 	@cd $(OUTPUT_FOLDER); ./inserter clock 3 $(DISK_NAME).bin
 
 user-snake:
@@ -127,7 +124,6 @@ user-snake:
 	@rm -f *.o
 
 insert-snake: inserter user-snake
-	@echo Inserting snake...
 	@cd $(OUTPUT_FOLDER); ./inserter snake 3 $(DISK_NAME).bin
 
 user: disk insert-shell insert-clock insert-snake

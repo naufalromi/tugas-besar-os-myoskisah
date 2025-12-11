@@ -16,8 +16,8 @@ void int_to_str_padded(int n, char* buf) {
     if (n < 0) n = 0;
     if (n > 99) n = 99;
 
-    buf[0] = (n / 10) + '0'; // Tens place
-    buf[1] = (n % 10) + '0'; // Ones place
+    buf[0] = (n / 10) + '0';
+    buf[1] = (n % 10) + '0';
 }
 
 // Simple busy-wait since we don't have sleep() syscall yet

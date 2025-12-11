@@ -14,8 +14,10 @@ char history[MAX_HISTORY_SIZE][MAX_COMMAND_SIZE];
 int history_count = 0;
 int current_history_index = -1;
 
-// --- STATEFUL WRAPPERS ---
-// These functions manage the cursor position and call the stateless sys-wrapper
+#define PATH_FILE "/path.cfg"
+#define DEFAULT_PATH "/bin" 
+
+char current_path_var[256];
 
 void putc_user(char c, uint8_t color) {
     if (c == '\n') {
@@ -30,12 +32,9 @@ void putc_user(char c, uint8_t color) {
         }
     } 
     else {
-        // Print character using the stateless system call
         putc(c, color, cursor_row, cursor_col);
-        
-        // Advance cursor
         cursor_col++;
-        if (cursor_col >= 80) { // Line wrap
+        if (cursor_col >= 80) { 
             cursor_col = 0;
             cursor_row++;
         }
@@ -47,7 +46,7 @@ void putc_user(char c, uint8_t color) {
     if (cursor_row >= 60) {  // 640x480 with 8x8 chars = 80x60 grid
         cursor_row = 0;
         cursor_col = 0;
-        syscall(9, 0, 0, 0); // Clear Screen
+        syscall(9, 0, 0, 0); 
     }
 }
 
@@ -57,8 +56,6 @@ void puts_user(char *str, uint8_t color) {
         str++;
     }
 }
-
-// --- COMMAND HANDLING ---
 
 int is_command(char *input, char *cmd_str) {
     int len = strlen(cmd_str);
@@ -75,6 +72,70 @@ void shell_prompt(void) {
     puts_user(cwd, LIGHT_PURPLE);
     puts_user("$", LIGHT_PURPLE);
     putc_user(' ', WHITE);
+}
+
+void save_path() {
+    struct EXT2DriverRequest req = {
+        .buf = current_path_var,
+        .name = PATH_FILE,
+        .name_len = strlen(PATH_FILE),
+        .buffer_size = strlen(current_path_var),
+    };
+    int32_t ret = 0;
+    syscall(3, (uint32_t)&req, 0, (uint32_t)&ret);
+    syscall(2, (uint32_t)&req, 0, (uint32_t)&ret);
+}
+
+int32_t path_exec(char *path) {
+    int32_t retcode;
+    uint32_t target_parent_inode = current_inode;
+    char* filename_to_exec = path;
+    
+    int last_slash_idx = find_last_slash(path);
+    
+    if (last_slash_idx != -1) {
+        path[last_slash_idx] = '\0';
+        char* dir_path = path;
+        
+        if (last_slash_idx == 0) {
+            target_parent_inode = 2;
+        } else {
+            target_parent_inode = resolve_path(dir_path);
+        }
+
+        filename_to_exec = path + last_slash_idx + 1;
+        
+        if (target_parent_inode == 0) {
+            path[last_slash_idx] = '/'; 
+            return -1;
+        }
+    }
+
+    syscall(11, (uint32_t) filename_to_exec, target_parent_inode, (uint32_t) &retcode);
+
+    if (last_slash_idx != -1) {
+        path[last_slash_idx] = '/';
+    }
+
+    return retcode;
+}
+
+void load_path() {
+    struct EXT2DriverRequest req = {
+        .buf = current_path_var,
+        .name = PATH_FILE,
+        .name_len = strlen(PATH_FILE),
+        .buffer_size = 256,
+    };
+    
+    int32_t ret = 0;
+    syscall(0, (uint32_t)&req, 0, (uint32_t)&ret);
+
+    if (ret != 0) {
+        memcpy(current_path_var, DEFAULT_PATH, strlen(DEFAULT_PATH));
+        current_path_var[strlen(DEFAULT_PATH)] = '\0';
+        save_path();
+    }
 }
 
 void run_command(char command[], int *check_invalid){
@@ -173,11 +234,69 @@ void run_command(char command[], int *check_invalid){
         while (command[i] == ' ') i++;
         bad_apple(&command[i]);
     }
+    else if ((cmd_len = is_command(&command[i], "export"))) {
+        i += cmd_len; while (command[i] == ' ') i++;
+        if (memcmp(&command[i], "path=", 5) == 0) {
+            char* new_path = &command[i] + 5;
+            if (strlen(new_path) < 256) {
+                memset(current_path_var, 0, 256);
+                strcpy(current_path_var, new_path);
+                save_path();
+                puts_user("Environment variable saved.\n", GREEN);
+            } else {
+                puts_user("Error: path too long.\n", RED);
+            }
+        } else {
+            puts_user("Usage: export path=/dir1;/dir2\n", RED);
+        }
+    }
     else {
-        puts_user("Unknown command: ", RED);
-        puts_user(&command[i], RED);
-        puts_user("\n", RED);
-        *check_invalid = 1;
+        int32_t pid = -1;
+        bool is_absolute_or_relative = false;
+        for (int k = 0; command[i + k] != '\0'; k++) {
+            if (command[i + k] == '/') {
+                is_absolute_or_relative = true;
+                break;
+            }
+        }
+
+        if (is_absolute_or_relative) {
+            pid = path_exec(&command[i]);
+        } 
+        else {
+            char full_path[128];
+            int var_idx = 0;
+            int path_start = 0;
+            while (true) {
+                char c = current_path_var[var_idx];
+                if (c == ';' || c == '\0') {
+                    int dir_len = var_idx - path_start;
+                    if (dir_len > 0 && dir_len < 64) {
+                        memcpy(full_path, &current_path_var[path_start], dir_len);
+                        full_path[dir_len] = '/';
+                        strcpy(&full_path[dir_len + 1], &command[i]);
+                        pid = path_exec(full_path);
+                        if (pid > 0) break;
+                    }
+                    if (c == '\0') break;
+                    path_start = var_idx + 1;
+                }
+                var_idx++;
+            }
+        }
+        if (pid > 0) {
+            syscall(15, pid, 0, 0);
+            syscall(9, 0, 0, 0); 
+            cursor_row = 0;      
+            cursor_col = 0;
+            set_cursor(0, 0);
+        } 
+        else {
+            puts_user("Unknown command: ", RED);
+            puts_user(&command[i], RED);
+            puts_user("\n", RED);
+            *check_invalid = 1;
+        }
     }
 } 
 
@@ -193,10 +312,10 @@ int main(void) {
     int32_t retcode;
     syscall(0, (uint32_t) &request, (uint32_t) &retcode, 0);
 
-    // Initialize Keyboard
     syscall(7, 0, 0, 0); 
-    // Clear screen to ensure 0,0 alignment at startup
     syscall(9, 0, 0, 0);
+
+    load_path();
 
     char buf = '\0';
 
@@ -225,11 +344,7 @@ int main(void) {
 
     while (true) {
         buf = getc();
-
-        // 1. Check for invalid input
         if (buf == 0) continue;
-
-        // 1.5. Handle TAB (autocomplete)
         if (buf == '\t') {
             // Extract current prefix (everything typed so far)
             char current_prefix[256];
@@ -249,7 +364,6 @@ int main(void) {
             }
             
             if (!has_space && prefix_len > 0) {
-                // ===== COMMAND AUTOCOMPLETE =====
                 // First TAB press: build sublist of matching commands
                 if (!tab_active) {
                     matching_count = 0;
@@ -292,7 +406,6 @@ int main(void) {
                     putc_user(command[i], WHITE);
                 }
             } else if (has_space && prefix_len > last_space_pos) {
-                // ===== FILE/DIRECTORY AUTOCOMPLETE =====
                 // Extract the argument part (after the space)
                 char arg_prefix[256];
                 int arg_len = prefix_len - last_space_pos;
