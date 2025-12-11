@@ -115,6 +115,7 @@ void syscall(struct InterruptFrame frame) {
             uint8_t fg = (uint8_t)(frame.cpu.general.ecx & 0xFF);
             uint8_t bg = (uint8_t)((frame.cpu.general.ecx >> 8) & 0xFF);
             framebuffer_write(pos.parts.row, pos.parts.col, (char)frame.cpu.general.ebx, fg, bg);
+            screen_swap();
             break;
         }
         // set cursor
@@ -124,7 +125,6 @@ void syscall(struct InterruptFrame frame) {
             framebuffer_set_cursor(cursor_pos.parts.row, cursor_pos.parts.col);
             break;
         }
-            break;
         // start keyboard
         case 7: 
             keyboard_state_activate();

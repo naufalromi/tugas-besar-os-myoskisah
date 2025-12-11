@@ -220,16 +220,14 @@ int8_t kernel_bad_apple(void) {
         puts("Error: Failed to load file into memory\n", 41, 0x0C);
         return -1;
     }
+
     
     keyboard_state_activate();
     
-    // Activate timer interrupt for precise timing
     activate_timer_interrupt();
     timer_ticks = 0;  // Reset timer
     
-    // Small delay to see messages
-    uint32_t start_time = timer_ticks;
-    while (timer_ticks < start_time + 2000);  // 2 second delay
+    for (volatile uint32_t i = 0; i < 5000000; i++);
     
     // Clear VGA screen before starting
     out(0x3C4, 0x02);  // Map Mask register
@@ -259,23 +257,19 @@ int8_t kernel_bad_apple(void) {
         
         frame_count++;
         
-        // Wait for next frame time using timer (15 FPS = ~67ms per frame)
-        uint32_t target_time = timer_ticks + FRAME_TIME_MS;
         static uint8_t ctrl_pressed = 0;
-        
-        while (timer_ticks < target_time) {
-            // Check keyboard during wait
+        for (volatile uint32_t wait = 0; wait < 1000000; wait++) {
             uint8_t status = in(0x64);
             if (status & 0x01) {
-                uint8_t scancode = in(0x60);
-                if (scancode == 0x1D) {
-                    ctrl_pressed = 1;
-                } else if (scancode == 0x9D) {
-                    ctrl_pressed = 0;
-                } else if (scancode == 0x2E && ctrl_pressed) {
-                    puts("\nPlayback cancelled by user (Ctrl+C)\n", 40, 0x0E);
-                    goto cleanup;
-                }
+            uint8_t scancode = in(0x60);
+            if (scancode == 0x1D) {
+                ctrl_pressed = 1;
+            } else if (scancode == 0x9D) {
+                ctrl_pressed = 0;
+            } else if (scancode == 0x2E && ctrl_pressed) {
+                puts("\nPlayback cancelled by user (Ctrl+C)\n", 40, 0x0E);
+                goto cleanup;
+            }
             }
         }
     }

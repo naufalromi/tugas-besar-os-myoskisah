@@ -4,6 +4,7 @@
 #include "header/stdlib/string.h"
 #include "header/filesystem/ext2.h"
 #include "header/driver/disk.h"
+#include "header/text/kprintf.h"
 
 static struct EXT2Superblock superblock;
 static struct EXT2BlockGroupDescriptorTable bgd_table;
@@ -509,6 +510,7 @@ int8_t read(struct EXT2DriverRequest request){
     struct EXT2Inode file;
     struct BlockBuffer buffer;
 
+
     if (request.parent_inode == 0) return 3;
 
     parent = find_inode_directory(request.parent_inode);
@@ -529,8 +531,10 @@ int8_t read(struct EXT2DriverRequest request){
 
     uint32_t total_read = 0;
     uint32_t bytes_remaining = file.i_size;
-    uint32_t level_1_addrs[BLOCK_ADDRESS_PER_BLOCK];
-    uint32_t level_2_addrs[BLOCK_ADDRESS_PER_BLOCK];
+    
+    static uint32_t level_1_addrs[BLOCK_ADDRESS_PER_BLOCK];
+    static uint32_t level_2_addrs[BLOCK_ADDRESS_PER_BLOCK];
+    static uint32_t level_3_addrs[BLOCK_ADDRESS_PER_BLOCK];
     uint32_t block_address;
 
     //direct
@@ -546,7 +550,7 @@ int8_t read(struct EXT2DriverRequest request){
     }
 
     //single indirect
-    if(bytes_remaining){
+    if(bytes_remaining && file.i_block[12] != 0){
         block_address = file.i_block[12];
         memset(&level_1_addrs, 0, sizeof(level_1_addrs));
         read_blocks(level_1_addrs, block_address, 1);
@@ -563,7 +567,7 @@ int8_t read(struct EXT2DriverRequest request){
     }
 
     //double indirect
-    if(bytes_remaining){
+    if(bytes_remaining && file.i_block[13] != 0){
         block_address = file.i_block[13];
         memset(&level_2_addrs, 0, sizeof(level_2_addrs));
         read_blocks(level_2_addrs, block_address, 1);
@@ -586,10 +590,9 @@ int8_t read(struct EXT2DriverRequest request){
     }
 
     //triple indirect
-    if(bytes_remaining){
+    if(bytes_remaining && file.i_block[14] != 0){
         block_address = file.i_block[14];
-        uint32_t level_3_addrs[BLOCK_ADDRESS_PER_BLOCK];
-        memset(&level_3_addrs, 0, sizeof(level_3_addrs));
+        memset(level_3_addrs, 0, BLOCK_ADDRESS_PER_BLOCK * sizeof(uint32_t));
         read_blocks(level_3_addrs, block_address, 1);
         for(uint32_t i = 0; i < (BLOCK_SIZE/sizeof(uint32_t)); i++){
             block_address = level_3_addrs[i];
@@ -615,6 +618,7 @@ int8_t read(struct EXT2DriverRequest request){
         }
     }
 
+    kprintf("[READ] Finished. Total read: %d, Expected: %d\n", total_read, file.i_size);
     if (total_read != file.i_size) return -1;
     return 0;
 }
