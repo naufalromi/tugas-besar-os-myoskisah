@@ -470,9 +470,7 @@ int8_t read(struct EXT2DriverRequest request){
 
     file = find_inode_directory(target_inode_num);
     if (file.i_mode == 0) return -1;
-    if (file.i_mode == EXT2_FT_DIR) return 1;
-
-    // Check size against request (assuming request.buffer_size is valid)
+    if (file.i_mode == EXT2_FT_DIR) return 1;   
 
     uint32_t total_read = 0;
     uint32_t bytes_remaining = file.i_size;
@@ -1090,60 +1088,68 @@ void sync_node(struct EXT2Inode *node, uint32_t inode) {
 }
 
 int8_t mv_kernel(struct EXT2DriverRequest *source_req, struct EXT2DriverRequest *dest_req) {
-    
-    // 1. Dapatkan Inode Sumber (Source Inode)
+    // 1. Get Source Info
     struct EXT2Inode source_parent = find_inode_directory(source_req->parent_inode);
-    if ((source_parent.i_mode == 0) || !(source_parent.i_mode & EXT2_S_IFDIR)) return 2; // Source parent not found
-    
-    // Inode target yang akan dipindahkan
+    if ((source_parent.i_mode == 0) || !(source_parent.i_mode & EXT2_S_IFDIR)) return 2; 
+
     uint32_t target_inode_num = find_target_inode(source_parent, source_req);
-    if (target_inode_num == 0) return 3; // Source file/folder not found
+    if (target_inode_num == 0) return 3; 
 
-    // 2. Dapatkan Inode Tujuan (Destination Parent Inode)
+    // 2. Get Destination Parent (to find the destination folder's inode)
     struct EXT2Inode dest_parent = find_inode_directory(dest_req->parent_inode);
-    if ((dest_parent.i_mode == 0) || !(dest_parent.i_mode & EXT2_S_IFDIR)) return 2; // Dest parent not found
+    if ((dest_parent.i_mode == 0) || !(dest_parent.i_mode & EXT2_S_IFDIR)) return 2;
+    
+    uint32_t dest_inode_num = find_target_inode(dest_parent, dest_req);
+    if (dest_inode_num == 0) return 3; 
 
-    // Cek apakah ada file/folder dengan nama yang sama di tujuan (overwrite check)
-    if (find_target_inode(dest_parent, dest_req) != 0) return 1; // Destination exists, cannot overwrite
+    // 3. Get the Destination Directory Itself
+    struct EXT2Inode dest_dir = find_inode_directory(dest_inode_num);
+    if ((dest_dir.i_mode == 0) || !(dest_dir.i_mode & EXT2_S_IFDIR)) return 2;
 
-    // 3. Tambahkan Entri Baru di Direktori Tujuan
+    // Check if file already exists in destination (e.g. don't overwrite)
+    if (find_target_inode(dest_dir, source_req) != 0) return 1; 
+
+    // --- STEP 4: ADD ENTRY (CRITICAL FIX) ---
     bool directory_finished = false;
     uint32_t dest_bgd_index = inode_to_bgd(dest_req->parent_inode); 
     
-    // direct blocks
+    // Direct blocks
     for (uint32_t i = 0; i < 12 && !directory_finished; i++) {
-        if (dest_parent.i_block[i] == 0)
-            dest_parent.i_block[i] = allocate_block(dest_bgd_index);
+        if (dest_dir.i_block[i] == 0)
+            dest_dir.i_block[i] = allocate_block(dest_bgd_index);
         
-        if (add_directory_entry(dest_parent.i_block[i], dest_req, target_inode_num) == 0)
+        // FIX: Use source_req here! We want to add "clock", not "bin"
+        if (add_directory_entry(dest_dir.i_block[i], source_req, target_inode_num) == 0)
             directory_finished = true;
     }
 
-    // single indirect (Penambahan)
+    // Single indirect 
     if (!directory_finished) {
-        if (dest_parent.i_block[12] == 0)
-            dest_parent.i_block[12] = allocate_block(dest_bgd_index);
+        if (dest_dir.i_block[12] == 0)
+            dest_dir.i_block[12] = allocate_block(dest_bgd_index);
         
         memset(fs_table_buf_1, 0, sizeof(fs_table_buf_1));
-        read_blocks(fs_table_buf_1, dest_parent.i_block[12], 1);
+        read_blocks(fs_table_buf_1, dest_dir.i_block[12], 1);
 
         for (uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && !directory_finished; i++) {
             if (fs_table_buf_1[i] == 0)
                 fs_table_buf_1[i] = allocate_block(dest_bgd_index);
-            if (add_directory_entry(fs_table_buf_1[i], dest_req, target_inode_num) == 0) {
+            
+            // FIX: Use source_req
+            if (add_directory_entry(fs_table_buf_1[i], source_req, target_inode_num) == 0) {
                 directory_finished = true;
-                write_blocks(fs_table_buf_1, dest_parent.i_block[12], 1);
+                write_blocks(fs_table_buf_1, dest_dir.i_block[12], 1);
             }
         }
     }
 
-    // double indirect (Penambahan)
+    // Double indirect
     if (!directory_finished) {
-        if (dest_parent.i_block[13] == 0)
-            dest_parent.i_block[13] = allocate_block(dest_bgd_index);
+        if (dest_dir.i_block[13] == 0)
+            dest_dir.i_block[13] = allocate_block(dest_bgd_index);
         
         memset(fs_table_buf_1, 0, sizeof(fs_table_buf_1));
-        read_blocks(fs_table_buf_1, dest_parent.i_block[13], 1);
+        read_blocks(fs_table_buf_1, dest_dir.i_block[13], 1);
 
         for (uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && !directory_finished; i++) {
             if (fs_table_buf_1[i] == 0) continue;
@@ -1154,101 +1160,84 @@ int8_t mv_kernel(struct EXT2DriverRequest *source_req, struct EXT2DriverRequest 
             for (uint32_t j = 0; j < BLOCK_ADDRESS_PER_BLOCK && !directory_finished; j++) {
                 if (fs_table_buf_2[j] == 0)
                     fs_table_buf_2[j] = allocate_block(dest_bgd_index);
-                if (add_directory_entry(fs_table_buf_2[j], dest_req, target_inode_num) == 0) {
+                
+                // FIX: Use source_req
+                if (add_directory_entry(fs_table_buf_2[j], source_req, target_inode_num) == 0) {
                     directory_finished = true;
                     write_blocks(fs_table_buf_2, fs_table_buf_1[i], 1);
-                    write_blocks(fs_table_buf_1, dest_parent.i_block[13], 1);
+                    write_blocks(fs_table_buf_1, dest_dir.i_block[13], 1);
                 }
             }
         }
     }
     
     if (!directory_finished) return -1;
+
+    // This check should now pass
+    if (find_target_inode(dest_dir, source_req) == 0) return -1; 
     
-    // 4. Update entri '..' jika target adalah direktori DAN parent-nya berubah
+    // --- STEP 5: UPDATE PARENT LINK (If moving a directory) ---
     if (source_req->is_directory) {
-        if (source_req->parent_inode != dest_req->parent_inode) {
-            // Logika update_dotdot_entry (dimasukkan langsung):
+        // We only update '..' if we are moving to a different parent
+        if (source_req->parent_inode != dest_inode_num) {
             struct EXT2Inode dir_node = find_inode_directory(target_inode_num);
             uint32_t block_address = dir_node.i_block[0];
             
             if (block_address != 0) {
                 read_blocks(&navigation_buf, block_address, 1);
-                
                 struct EXT2DirectoryEntry *self = get_directory_entry(&navigation_buf, 0);
                 struct EXT2DirectoryEntry *parent = get_next_directory_entry(self);
-                
-                // Cek bahwa entri kedua adalah '..' (panjang 2)
+    
                 if (parent->name_len == 2) { 
-                    parent->inode = dest_req->parent_inode;
+                    parent->inode = dest_inode_num; 
                     write_blocks(&navigation_buf, block_address, 1);
                 }
             }
         }
     }
-
-    // 5. Hapus Entri Lama dari Direktori Sumber
     bool delete_completed = false;
     
-    // direct blocks
+    // Direct blocks
     for (uint32_t i = 0; i < 12 && !delete_completed; i++){
         if (source_parent.i_block[i] == 0) continue;
-        
         if (remove_directory_entry(source_parent.i_block[i], source_req) == 0) delete_completed = true;
     }
     
-    // single indirect
+    // Single indirect
     if (!delete_completed && (source_parent.i_block[12] != 0)){
         memset(fs_table_buf_1, 0, sizeof(fs_table_buf_1));
         read_blocks(fs_table_buf_1, source_parent.i_block[12], 1);
 
         for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && !delete_completed; i++){
             if(fs_table_buf_1[i] == 0) continue;
-
-            // KOREKSI POINTER: Gunakan 'source_req' bukan '&source_req'
             if (remove_directory_entry(fs_table_buf_1[i], source_req) == 0) delete_completed = true;
-
-            // HAPUS SEMUA LOGIKA PELEPASAN BLOK DARI SINI
-            // (Logika ini salah dan tidak diperlukan di mv_kernel)
         }
-        // Pastikan menyimpan kembali block indirect jika ada perubahan akibat 'remove'
         write_blocks(fs_table_buf_1, source_parent.i_block[12], 1);
     }
 
-    // double indirect 
+    // Double indirect 
     if (!delete_completed && (source_parent.i_block[13] != 0)){
         memset(fs_table_buf_1, 0, sizeof(fs_table_buf_1));
         read_blocks(fs_table_buf_1, source_parent.i_block[13], 1);
 
         for(uint32_t i = 0; i < BLOCK_ADDRESS_PER_BLOCK && !delete_completed; i++){
             if (fs_table_buf_1[i] == 0) continue;
-            
             memset(fs_table_buf_2, 0, sizeof(fs_table_buf_2));
             read_blocks(fs_table_buf_2, fs_table_buf_1[i], 1);
 
             for(uint32_t j = 0; j < BLOCK_ADDRESS_PER_BLOCK && !delete_completed; j++){
                 if (fs_table_buf_2[j] == 0) continue;
-
-                // KOREKSI POINTER & ALAMAT BLOK: Gunakan fs_table_buf_2[j]
                 if (remove_directory_entry(fs_table_buf_2[j], source_req) == 0) delete_completed = true; 
             }
-            
-            // HAPUS LOGIKA PELEPASAN BLOK DARI SINI
-            // (Logika ini salah dan tidak diperlukan di mv_kernel)
-            
-            // Tulis balik block single indirect
             write_blocks(fs_table_buf_2, fs_table_buf_1[i], 1);
         }
-        // Tulis balik block double indirect
         write_blocks(fs_table_buf_1, source_parent.i_block[13], 1);
     }
-
-    // Pastikan entri berhasil dihapus
     if (!delete_completed) return 3;
     
-    // 6. Sinkronisasi Parent Nodes
     sync_node(&source_parent, source_req->parent_inode);
-    sync_node(&dest_parent, dest_req->parent_inode);
+    
+    sync_node(&dest_dir, dest_inode_num);
 
     if(!write_to_disk(&superblock, 1, sizeof(superblock))) return -1;
     if(!write_to_disk(&bgd_table, 2, sizeof(bgd_table))) return -1;
