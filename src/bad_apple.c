@@ -34,7 +34,7 @@ struct BadAppleFile {
 static struct BadAppleFile ba_file;
 
 static int8_t load_file(void) {
-    kprintf("Loading file: %d bytes...\n", ba_file.file_size);
+    // kprintf("Loading file: %d bytes...\n", ba_file.file_size);
     
     // Use the EXT2 read() function to read entire file at once
     struct EXT2DriverRequest request = {
@@ -52,7 +52,7 @@ static int8_t load_file(void) {
         file_data_size = ba_file.file_size;
         file_read_offset = 0;
     } else if (result != 0) {
-        kprintf("ERROR: No data in buffer and read failed with code: %d\n", result);
+        // kprintf("ERROR: No data in buffer and read failed with code: %d\n", result);
         return -1;
     } else {
         file_data_size = ba_file.file_size;
@@ -91,7 +91,7 @@ static int8_t draw_frame_planar_fast(void) {
     
     // Sanity check
     if (frame_length < 4 || frame_length > 100000) {
-        kprintf("Error: Invalid frame length %d at frame %d\n", frame_length, frame_count);
+        // kprintf("Error: Invalid frame length %d at frame %d\n", frame_length, frame_count);
         return -1;
     }
     
@@ -277,7 +277,7 @@ int8_t kernel_bad_apple(void) {
 cleanup:
 
     // debug
-    kprintf("%d frames.\n", frame_count);
+    // kprintf("%d frames.\n", frame_count);
     
     framebuffer_clear();
     
