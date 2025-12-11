@@ -168,6 +168,11 @@ void run_command(char command[], int *check_invalid){
     else if ((cmd_len = is_command(&command[i], "clock"))) {
         exec("bin/clock");
     }
+    else if ((cmd_len = is_command(&command[i], "bad_apple"))) {
+        i += cmd_len;
+        while (command[i] == ' ') i++;
+        bad_apple(&command[i]);
+    }
     else {
         puts_user("Unknown command: ", RED);
         puts_user(&command[i], RED);
@@ -202,9 +207,9 @@ int main(void) {
     // TAB autocomplete state
     char* commands[] = {
         "cd", "ls", "mkdir", "cat", "cp", "rm", 
-        "mv","find","grep","echo", "clear", "exit", "exec", "kill", "ps", "clock"
+        "mv","find","grep","echo", "clear", "exit", "exec", "kill", "ps", "clock", "bad_apple"
     };
-    int num_commands = 16;
+    int num_commands = 17;
     
     // Sublist of matching commands/files for current TAB session
     char* matching_commands[20];

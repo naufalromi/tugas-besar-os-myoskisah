@@ -2,6 +2,7 @@
 #include "../header/stdlib/string.h"
 #include "../header/process/process.h"
 #include "../header/user/sys-wrapper.h"
+#include "../header/driver/vga.h"
 
 int32_t exec(char* path) {
     int32_t retcode;
@@ -1029,4 +1030,19 @@ void grep(char *argument) {
         if (original_char == '\0') break;
         line_start = line_end + 1;
     }
+}
+
+// Simple busy-wait delay (approximate timing)
+void delay_frame(uint32_t cycles) {
+    volatile uint32_t count = cycles;
+    while (count > 0) {
+        count--;
+    }
+}
+
+void bad_apple(char *argument) {
+    (void)argument;
+    
+    // Just call the animation
+    syscall(8, 0, 0, 0);
 }

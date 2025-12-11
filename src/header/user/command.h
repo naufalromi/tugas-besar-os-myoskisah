@@ -40,4 +40,6 @@ void find(char *argument);
 
 void grep(char *argument);
 
+void bad_apple(char *argument);
+
 #endif

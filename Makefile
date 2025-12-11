@@ -47,6 +47,7 @@ kernel:
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/cmos.c -o $(OUTPUT_FOLDER)/cmos.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/process.c -o $(OUTPUT_FOLDER)/process.o
 	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/scheduler.c -o $(OUTPUT_FOLDER)/scheduler.o
+	$(CC) $(CFLAGS) $(SOURCE_FOLDER)/vga.c -o $(OUTPUT_FOLDER)/vga.o
 	@$(LIN) $(LFLAGS) bin/*.o -o $(OUTPUT_FOLDER)/kernel
 	@echo Linking object files and generate elf32...
 	@rm -f *.o
@@ -69,7 +70,7 @@ iso: kernel
 	@rm -r $(OUTPUT_FOLDER)/iso/
 
 disk:
-	@qemu-img create -f raw $(OUTPUT_FOLDER)/$(DISK_NAME).bin 4M
+	@qemu-img create -f raw $(OUTPUT_FOLDER)/$(DISK_NAME).bin 64M
 
 inserter:
 	@$(CC) -Wno-builtin-declaration-mismatch -g -I$(SOURCE_FOLDER) \
@@ -130,3 +131,6 @@ insert-snake: inserter user-snake
 	@cd $(OUTPUT_FOLDER); ./inserter snake 3 $(DISK_NAME).bin
 
 user: disk insert-shell insert-clock insert-snake
+insert-bad-apple: inserter
+	@echo Inserting bad apple video into /bad_apple.dat
+	@cd $(OUTPUT_FOLDER); ./inserter bad_apple.dat 2 $(DISK_NAME).bin --replace
