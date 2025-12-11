@@ -979,6 +979,37 @@ void mv(char *argument) {
     }
 }
 
+// Regex matching helper functions for grep
+int grep_regex_match_here(char *regex, char *text);
+
+int grep_regex_match_star(int c, char *regex, char *text) {
+    do {
+        if (grep_regex_match_here(regex, text)) return 1;
+    } while (*text != '\0' && (*text++ == c || c == '.'));
+    return 0;
+}
+
+int grep_regex_match_here(char *regex, char *text) {
+    if (regex[0] == '\0')
+        return 1;
+    if (regex[1] == '*')
+        return grep_regex_match_star(regex[0], regex + 2, text);
+    if (regex[0] == '$' && regex[1] == '\0')
+        return *text == '\0';
+    if (*text != '\0' && (regex[0] == '.' || regex[0] == *text))
+        return grep_regex_match_here(regex + 1, text + 1);
+    return 0;
+}
+
+int grep_regex_match(char *regex, char *text) {
+    if (regex[0] == '^')
+        return grep_regex_match_here(regex + 1, text);
+    do {
+        if (grep_regex_match_here(regex, text)) return 1;
+    } while (*text++ != '\0');
+    return 0;
+}
+
 void grep(char *argument) {
     if (argument == 0 || argument[0] == '\0') {
         puts_user("grep: missing pattern operand\n", 0x0C);
@@ -1045,54 +1076,33 @@ void grep(char *argument) {
         return;
     }
 
-    // 3. Process Line by Line
+    // 3. Regex helper functions - basic regex support
+    // Use regex matching for pattern
+    
+    // 4. Process Line by Line
     char *content = (char*)buffer;
     char *line_start = content;
-    bool found_any = false;
 
-    // Pastikan konten null-terminated agar aman
     buffer[4095] = '\0'; 
 
     while (*line_start != '\0') {
-        // Cari akhir baris (\n atau \0)
         char *line_end = line_start;
         while (*line_end != '\n' && *line_end != '\0') {
             line_end++;
         }
 
-        // Simpan karakter asli di akhir baris untuk dipulihkan nanti (jika perlu)
         char original_char = *line_end;
-        *line_end = '\0'; // Potong baris untuk pemrosesan string
+        *line_end = '\0';
 
-        // --- MATCHING LOGIC ---
-        // Simple substring search using memcmp
-        int pattern_len = strlen(pattern);
-        int line_len = strlen(line_start);
-        bool match = false;
-        
-        for (int i = 0; i <= line_len - pattern_len; i++) {
-            if (memcmp(line_start + i, pattern, pattern_len) == 0) {
-                match = true;
-                break;
-            }
-        }
-        
-        if (match) {
+        // Use regex matching
+        if (grep_regex_match(pattern, line_start)) {
             puts_user(line_start, 0x0F);
             puts_user("\n", 0x0F);
-            found_any = true;
         }
 
-        // Kembalikan karakter asli (meskipun kita akan pindah pointer, good practice)
         *line_end = original_char;
 
-        // Pindah ke baris berikutnya
-        if (original_char == '\0') break; // Akhir file
+        if (original_char == '\0') break;
         line_start = line_end + 1;
-    }
-
-    if (!found_any) {
-        // Silent (Standard UNIX behavior)
-        // atau puts_user("grep: pattern not found\n", 0x07);
     }
 }
