@@ -1,5 +1,143 @@
-#include "../header/command/command.h"
+#include "../header/user/command.h"
 #include "../header/stdlib/string.h"
+#include "../header/process/process.h"
+#include "../header/user/sys-wrapper.h"
+
+int32_t exec(char* path) {
+    int32_t retcode;
+    uint32_t target_parent_inode = current_inode;
+    char* filename_to_exec = path;
+    
+    int last_slash_idx = find_last_slash(path);
+    
+    if (last_slash_idx != -1) {
+        path[last_slash_idx] = '\0';
+        char* dir_path = path;
+        
+        if (last_slash_idx == 0) {
+            target_parent_inode = 2;
+        } else {
+            target_parent_inode = resolve_path(dir_path);
+        }
+
+        filename_to_exec = path + last_slash_idx + 1;
+        
+        if (target_parent_inode == 0) {
+            puts_user("Directory not found.\n", RED);
+            path[last_slash_idx] = '/'; 
+            return -1;
+        }
+    }
+
+    syscall(11, (uint32_t) filename_to_exec, target_parent_inode, (uint32_t) &retcode);
+
+    if (last_slash_idx != -1) {
+        path[last_slash_idx] = '/';
+    }
+
+    if (retcode < 0) {
+        puts_user("Exec failed.\n", RED);
+    }
+    
+    return retcode;
+}
+
+void kill(char* pid_str) {
+    uint32_t pid = atoi(pid_str);
+    
+    int32_t retcode = -999; 
+    
+    syscall(12, pid, (uint32_t) &retcode, 0);
+
+    if (retcode == 0) {
+        puts_user("Process killed.\n", WHITE);
+    } else {
+        puts_user("Failed to kill process.\n", RED);
+    }
+}
+
+void ps() {
+    struct ProcessMetadata buffer[20];
+    int32_t count = 0;
+
+    syscall(13, (uint32_t) buffer, 20, (uint32_t) &count);
+
+    puts_user("PID | Name\n", WHITE);
+    
+    for (int i = 0; i < count; i++) {
+        char pid_str[8];
+        itoa(buffer[i].pid, pid_str); 
+        
+        puts_user(pid_str, WHITE);
+        puts_user("   | ", WHITE);
+        puts_user(buffer[i].name, WHITE);
+        puts_user("\n", WHITE);
+    }
+}
+
+void find_recursive(uint32_t start_inode, char *name_to_find, char *current_path) {
+    uint8_t buffer[2048];
+    struct EXT2DriverRequest req = {
+        .buf = buffer,
+        .parent_inode = start_inode, 
+        .name = ".", // Read content of the start_inode directory
+        .name_len = 1,
+        .buffer_size = 2048
+    };
+
+    int ret;
+    // Syscall 1 = read_directory
+    syscall(1, (uint32_t)&req, (uint32_t)&ret, 0); 
+
+    if (ret != 0) {
+        // puts_user("Error reading directory\n", 0x0C); // Silent on error during traversal
+        return;
+    }
+
+    struct EXT2DirectoryEntry *entry = (struct EXT2DirectoryEntry *) buffer;
+    uint32_t offset = 0;
+    
+    while (offset < req.buffer_size && entry->inode != 0) {
+        char file_name[32];
+        memcpy(file_name, (char*)((uint8_t *)entry + sizeof(struct EXT2DirectoryEntry)), entry->name_len);
+        file_name[entry->name_len] = '\0';
+
+        // Skip "." and ".." to avoid infinite loop
+        if (strcmp(file_name, ".") == 0 || strcmp(file_name, "..") == 0) {
+            offset += entry->rec_len;
+            entry = (struct EXT2DirectoryEntry *) ((uint32_t)buffer + offset);
+            continue;
+        }
+
+        // 1. Check for Match
+        if (strcmp(file_name, name_to_find) == 0) {
+            puts_user(current_path, 0x0F);
+            if (current_path[strlen(current_path) - 1] != '/') puts_user("/", 0x0F);
+            puts_user(file_name, (entry->file_type == 2) ? 0x09 : 0x0F);
+            if (entry->file_type == 2) puts_user("/", 0x09);
+            puts_user("\n", 0x0F);
+        }
+
+        // 2. Recurse into Sub-directories
+        if (entry->file_type == 2) {
+            char next_path[256];
+            int current_path_len = strlen(current_path);
+
+            // Construct next_path: current_path + "/" + file_name
+            strncpy(next_path, current_path, 256);
+            if (current_path_len > 1 || current_path[0] != '/') {
+                strcat(next_path, "/");
+            }
+            strcat(next_path, file_name);
+
+            // Recursive Call
+            find_recursive(entry->inode, name_to_find, next_path);
+        }
+
+        offset += entry->rec_len;
+        entry = (struct EXT2DirectoryEntry *) ((uint32_t)buffer + offset);
+    }
+}
 
 int get_next_token(char** ptr, char* token) {
     char* p = *ptr;
@@ -21,23 +159,19 @@ int get_next_token(char** ptr, char* token) {
 uint32_t resolve_path(char *path) {
     uint32_t temp_inode;
     
-    // 1. Handle Empty -> Current Directory
     if (path == 0 || path[0] == '\0') return current_inode;
 
-    // 2. Determine Start Inode
     if (path[0] == '/') {
-        temp_inode = 2; // Root
+        temp_inode = 2;
     } else {
         temp_inode = current_inode;
     }
 
     char token[32];
     char *path_ptr = path;
-    uint8_t buffer[2048]; // Temp buffer for traversal
+    uint8_t buffer[2048];
 
-    // 3. Walk the path
     while (get_next_token(&path_ptr, token)) {
-        // Reuse the exact logic we built for CD
         struct EXT2DriverRequest req = {
             .buf = buffer,
             .parent_inode = temp_inode,
@@ -49,9 +183,8 @@ uint32_t resolve_path(char *path) {
         int ret;
         syscall(1, (uint32_t)&req, (uint32_t)&ret, 0);
 
-        if (ret != 0) return 0; // Not found or Error
+        if (ret != 0) return 0;
 
-        // "Dot Trick" to get the new inode
         struct EXT2DirectoryEntry *entry = (struct EXT2DirectoryEntry *) buffer;
         if (entry->inode != 0) {
              temp_inode = entry->inode;
@@ -63,7 +196,6 @@ uint32_t resolve_path(char *path) {
     return temp_inode;
 }
 
-// Returns index of last slash, or -1 if none
 int find_last_slash(char* str) {
     int last = -1;
     for (int i = 0; str[i] != '\0'; i++) {
@@ -111,7 +243,7 @@ void cd(char *argument) {
     }
 
     char token[32];
-    uint8_t buffer[2048]; 
+    uint8_t buffer[0x800]; 
     char *path = argument;
 
     while (get_next_token(&path, token)) {
@@ -120,7 +252,7 @@ void cd(char *argument) {
             .parent_inode = temp_inode,
             .name = token,
             .name_len = strlen(token),
-            .buffer_size = 2048
+            .buffer_size = sizeof(buffer)
         };
 
         int ret;
@@ -221,13 +353,13 @@ void ls(char *argument){
     // NOTE: Your Kernel 'read_directory' logic might need to handle name="" 
     // or name="." to just dump content without searching.
     
-    uint8_t buffer[2048];
+    uint8_t buffer[0x800];
     struct EXT2DriverRequest req = {
         .buf = buffer,
         .parent_inode = target_inode, 
         .name = ".", // Trick: Find "." inside target (which is target itself)
         .name_len = 1,
-        .buffer_size = 2048
+        .buffer_size = sizeof(buffer)
     };
 
     int ret;
@@ -315,12 +447,12 @@ void mkdir(char *argument) {
 
     // --- STEP 2: PREPARE REQUEST ---
     struct EXT2DriverRequest req = {
-        .buf = 0,                // No content buffer for directory
+        .buf = 0,                
         .parent_inode = parent_inode,
         .name = new_name,
         .name_len = strlen(new_name),
         .buffer_size = 0,
-        .is_directory = 1        // <--- CRITICAL: Triggers your Kernel logic
+        .is_directory = 1       
     };
 
     // --- STEP 3: SYSCALL ---
@@ -394,15 +526,15 @@ void cat(char *argument) {
     // --- STEP 2: PREPARE BUFFER ---
     // Kita gunakan buffer yang cukup besar (misal 1 Block atau lebih)
     // IMPORTANT: Selalu bersihkan buffer dengan 0 sebelum membaca!
-    uint8_t buffer[2048];
-    memset(buffer, 0, 2048);
+    uint8_t buffer[0x800];
+    memset(buffer, 0, 0x800);
 
     struct EXT2DriverRequest req = {
         .buf = buffer,
         .parent_inode = parent_inode,
         .name = filename,
         .name_len = strlen(filename),
-        .buffer_size = 2048, // Ukuran maksimal yang mau dibaca
+        .buffer_size = sizeof(buffer), // Ukuran maksimal yang mau dibaca
         .is_directory = 0    // Kita mau baca File, bukan Directory
     };
 
@@ -474,17 +606,15 @@ void cp(char *argument) {
     }
 
     // Siapkan Buffer dan Baca
-    // Asumsi max file size 4096 bytes (1 cluster/block umum)
-    // Jika file > 4096, kamu perlu loop alloc/read yang lebih kompleks
-    uint8_t file_buffer[4096]; 
-    memset(file_buffer, 0, 4096);
+    uint8_t file_buffer[0x800]; 
+    memset(file_buffer, 0, 0x800);
 
     struct EXT2DriverRequest read_req = {
         .buf = file_buffer,
         .parent_inode = src_parent_inode,
         .name = src_filename,
         .name_len = strlen(src_filename),
-        .buffer_size = 4096,
+        .buffer_size = sizeof(file_buffer),
         .is_directory = 0
     };
 
@@ -528,7 +658,7 @@ void cp(char *argument) {
         .parent_inode = dest_parent_inode,
         .name = dest_filename,
         .name_len = strlen(dest_filename),
-        .buffer_size = 4096,         // Tulis semua isi buffer
+        .buffer_size = sizeof(file_buffer),         // Tulis semua isi buffer
         .is_directory = 0            // Kita buat FILE, bukan folder
     };
 
@@ -580,14 +710,14 @@ void rm(char *argument) {
     // --- STEP 2: READ PARENT & IDENTIFY TYPE ---
     // Kita perlu tahu target itu File atau Folder untuk set is_directory
     
-    uint8_t buffer[2048];
+    uint8_t buffer[0x800];
     // Request untuk membaca isi folder PARENT
     struct EXT2DriverRequest search_req = {
         .buf = buffer,
         .parent_inode = parent_inode,
         .name = ".", // Trik untuk membaca isi parent itu sendiri
         .name_len = 1,
-        .buffer_size = 2048
+        .buffer_size = sizeof(buffer)
     };
 
     int ret_read;
@@ -665,182 +795,219 @@ void rm(char *argument) {
     }
 }
 
-void mv(char *argument) {
-    if (argument == 0 || argument[0] == '\0') {
-        puts_user("mv: missing operand\n", 0x0C);
-        return;
-    }
-
-    char *source_path;
-    char *dest_path;
-    split_args(argument, &source_path, &dest_path);
-
-    if (dest_path == 0) {
-        puts_user("mv: missing destination\n", 0x0C);
-        return;
-    }
-
-    // ==========================================
-    // STEP 1: READ SOURCE
-    // ==========================================
-    uint32_t src_parent_inode;
-    char src_filename[32];
-
-    int src_slash = find_last_slash(source_path);
-    if (src_slash == -1) {
-        src_parent_inode = current_inode;
-        strncpy(src_filename, source_path, 32);
-    } else if (src_slash == 0) {
-        src_parent_inode = 2;
-        strncpy(src_filename, source_path + 1, 32);
-    } else {
-        char temp_path[256];
-        strncpy(temp_path, source_path, src_slash);
-        src_parent_inode = resolve_path(temp_path);
-        strncpy(src_filename, source_path + src_slash + 1, 32);
-    }
-
-    if (src_parent_inode == 0) {
-        puts_user("mv: source not found\n", 0x0C);
-        return;
-    }
-
-    // Buffer for moving data
-    uint8_t file_buffer[4096]; 
-    memset(file_buffer, 0, 4096);
-
-    struct EXT2DriverRequest read_req = {
-        .buf = file_buffer,
-        .parent_inode = src_parent_inode,
-        .name = src_filename,
-        .name_len = strlen(src_filename),
-        .buffer_size = 4096,
-        .is_directory = 0
-    };
-
-    int ret_read;
-    syscall(0, (uint32_t)&read_req, (uint32_t)&ret_read, 0); // Syscall 0 = Read
-
-    if (ret_read != 0) {
-        puts_user("mv: cannot read source file\n", 0x0C);
-        return;
-    }
-
-    // ==========================================
-    // STEP 2: WRITE DESTINATION
-    // ==========================================
-    uint32_t dest_parent_inode;
-    char dest_filename[32];
-
-    int dest_slash = find_last_slash(dest_path);
-    if (dest_slash == -1) {
-        dest_parent_inode = current_inode;
-        strncpy(dest_filename, dest_path, 32);
-    } else if (dest_slash == 0) {
-        dest_parent_inode = 2;
-        strncpy(dest_filename, dest_path + 1, 32);
-    } else {
-        char temp_path[256];
-        strncpy(temp_path, dest_path, dest_slash);
-        dest_parent_inode = resolve_path(temp_path);
-        strncpy(dest_filename, dest_path + dest_slash + 1, 32);
-    }
-
-    if (dest_parent_inode == 0) {
-        puts_user("mv: destination directory not found\n", 0x0C);
-        return;
-    }
-
-    struct EXT2DriverRequest write_req = {
-        .buf = file_buffer,
-        .parent_inode = dest_parent_inode,
-        .name = dest_filename,
-        .name_len = strlen(dest_filename),
-        .buffer_size = 4096, 
-        .is_directory = 0
-    };
-
-    int ret_write;
-    syscall(2, (uint32_t)&write_req, (uint32_t)&ret_write, 0); // Syscall 2 = Write
-
-    if (ret_write != 0) {
-        puts_user("mv: write failed (target exists?)\n", 0x0C);
-        return;
-    }
-
-    // ==========================================
-    // STEP 3: DELETE SOURCE
-    // ==========================================
-    // Reuse source info from Step 1
-    struct EXT2DriverRequest del_req = {
-        .parent_inode = src_parent_inode,
-        .name = src_filename,
-        .name_len = strlen(src_filename),
-        .is_directory = 0 // Assuming file as requested
-    };
-
-    int ret_del;
-    syscall(3, (uint32_t)&del_req, (uint32_t)&ret_del, 0); // Syscall 3 = Delete
-
-    if (ret_del != 0) {
-        puts_user("mv: warning - copied but failed to remove source\n", 0x0E); // Yellow warning
-    }
-}
-
 void find(char *argument) {
     if (argument == 0 || argument[0] == '\0') {
         puts_user("find: missing filename operand\n", 0x0C);
         return;
     }
 
-    // Search in CURRENT directory only (simplification)
-    uint8_t buffer[2048];
-    struct EXT2DriverRequest req = {
-        .buf = buffer,
-        .parent_inode = current_inode,
-        .name = ".", // Read current dir content
-        .name_len = 1,
-        .buffer_size = 2048
-    };
+    // Tentukan path awal: mulai dari root "/"
+    char initial_path[2] = "/"; 
+    uint32_t root_inode = 2; // Inode root selalu 2
 
-    int ret;
-    syscall(1, (uint32_t)&req, (uint32_t)&ret, 0);
+    // Panggil fungsi rekursif
+    puts_user("Searching for '", 0x0F);
+    puts_user(argument, 0x0F);
+    puts_user("':\n", 0x0F);
 
-    if (ret != 0) {
-        puts_user("find: error reading directory\n", 0x0C);
+    find_recursive(root_inode, argument, initial_path);
+    
+    puts_user("Search complete.\n", 0x0F);
+}
+
+void mv(char *argument) {
+    if (argument == 0 || argument[0] == '\0') {
+        puts_user("mv: missing file operand\n", 0x0C);
         return;
     }
 
-    struct EXT2DirectoryEntry *entry = (struct EXT2DirectoryEntry *) buffer;
-    uint32_t offset = 0;
-    bool found = false;
+    // --- STEP 1: PARSE SOURCE & DEST ---
+    char *source_path;
+    char *dest_path;
+    split_args(argument, &source_path, &dest_path);
 
-    while (offset < req.buffer_size && entry->inode != 0) {
-        char file_name[256];
-        memcpy(file_name, (char*)((uint8_t *)entry + sizeof(struct EXT2DirectoryEntry)), entry->name_len);
-        file_name[entry->name_len] = '\0';
+    if (dest_path == 0) {
+        puts_user("mv: missing destination file operand\n", 0x0C);
+        return;
+    }
 
-        // Check if argument matches filename
-        if (memcmp(file_name, argument, sizeof(file_name)) == 0) {
-            puts_user("Found: ./", 0x0F);
-            puts_user(file_name, 0x0F);
-            if (entry->file_type == 2) puts_user("/", 0x0F);
-            puts_user("\n", 0x0F);
-            found = true;
+    // ==========================================
+    // PART A: RESOLVE SOURCE PATH
+    // ==========================================
+    uint32_t src_parent_inode;
+    char src_filename[32];
+    memset(src_filename, 0, sizeof(src_filename));
+
+    int src_slash = find_last_slash(source_path);
+    char src_dir_path[256];
+
+    if (src_slash == -1) {
+        src_parent_inode = current_inode;
+        strncpy(src_filename, source_path, 31);
+    } else {
+        if (src_slash == 0) {
+            strcpy(src_dir_path, "/");
+        } else {
+            strncpy(src_dir_path, source_path, src_slash);
+            src_dir_path[src_slash] = '\0';
         }
 
-        offset += entry->rec_len;
-        entry = (struct EXT2DirectoryEntry *) ((uint32_t)buffer + offset);
+        src_parent_inode = resolve_path(src_dir_path);
+        strncpy(src_filename, source_path + src_slash + 1, 31);
+    }
+    src_filename[31] = '\0';
+
+    if (src_parent_inode == 0) {
+        puts_user("mv: source path not found\n", 0x0C);
+        return;
     }
 
-    if (!found) {
-        puts_user("find: file not found in current directory\n", 0x0C);
+    // ==========================================
+    // PART B: RESOLVE DESTINATION PATH
+    // ==========================================
+    uint32_t dest_parent_inode;
+    char dest_filename[32];
+    memset(dest_filename, 0, sizeof(dest_filename));
+
+    uint32_t resolved_dest_inode = resolve_path(dest_path);
+    int is_dir_ret = -1;
+
+    if (resolved_dest_inode != 0) {
+        struct EXT2DriverRequest dir_check_req = {
+            .parent_inode = resolved_dest_inode,
+            .name = ".",
+            .name_len = 1
+        };
+        syscall(1, (uint32_t)&dir_check_req, (uint32_t)&is_dir_ret, 0);
     }
+
+    if (resolved_dest_inode != 0 && is_dir_ret == 0) {
+        dest_parent_inode = resolved_dest_inode;
+        strncpy(dest_filename, src_filename, 31);
+    } else {
+        // Rename or overwrite
+        int dest_slash = find_last_slash(dest_path);
+
+        if (dest_slash == -1) {
+            dest_parent_inode = current_inode;
+            strncpy(dest_filename, dest_path, 31);
+        } else {
+            char dest_dir_path[256];
+
+            if (dest_slash == 0) {
+                strcpy(dest_dir_path, "/");
+            } else {
+                strncpy(dest_dir_path, dest_path, dest_slash);
+                dest_dir_path[dest_slash] = '\0';
+            }
+
+            dest_parent_inode = resolve_path(dest_dir_path);
+            if (dest_parent_inode == 0) {
+                puts_user("mv: destination directory not found\n", 0x0C);
+                return;
+            }
+
+            strncpy(dest_filename, dest_path + dest_slash + 1, 31);
+        }
+    }
+    dest_filename[31] = '\0';
+
+    // ==========================================
+    // FINAL SELF-MOVE CHECK
+    // ==========================================
+    if (src_parent_inode == dest_parent_inode &&
+        strcmp(src_filename, dest_filename) == 0) {
+        puts_user("mv: source and destination are the same file\n", 0x0C);
+        return;
+    }
+
+    // ==========================================
+    // STEP 4: DETERMINE SOURCE TYPE
+    // ==========================================
+    uint8_t is_dir = 0;
+    int ret_read;
+    uint8_t buffer_type[0x800];
+
+    struct EXT2DriverRequest type_req = {
+        .buf = buffer_type,
+        .parent_inode = src_parent_inode,
+        .name = src_filename,
+        .name_len = strlen(src_filename),
+        .buffer_size = sizeof(buffer_type)
+    };
+
+    syscall(1, (uint32_t)&type_req, (uint32_t)&ret_read, 0);
+
+    if (ret_read == 0) is_dir = 1;
+    else if (ret_read == 1) is_dir = 0;
+    else {
+        puts_user("mv: source file or directory not found\n", 0x0C);
+        return;
+    }
+
+    // ==========================================
+    // STEP 5: MOVE / RENAME
+    // ==========================================
+    struct EXT2DriverRequest req1 = {
+        .parent_inode = src_parent_inode,
+        .name = src_filename,
+        .name_len = strlen(src_filename),
+        .is_directory = is_dir
+    };
+
+    struct EXT2DriverRequest req2 = {
+        .parent_inode = dest_parent_inode,
+        .name = dest_filename,
+        .name_len = strlen(dest_filename),
+        .is_directory = is_dir
+    };
+
+    int ret_move;
+    syscall(16, (uint32_t)&req1, (uint32_t)&req2, (uint32_t)&ret_move);
+
+    switch (ret_move) {
+        case 0: break;
+        case 1: puts_user("mv: cannot overwrite existing file/folder\n", 0x0C); break;
+        case 2: puts_user("mv: source or destination directory not found (parent)\n", 0x0C); break;
+        case 3: puts_user("mv: source file/folder not found\n", 0x0C); break;
+        case 4: puts_user("mv: target is not a directory\n", 0x0C); break;
+        default: puts_user("mv: operation failed\n", 0x0C); break;
+    }
+}
+
+int match_here(char *regexp, char *text);
+
+int match_star(int c, char *regexp, char *text) {
+    do {
+        if (match_here(regexp, text)) return 1;
+    } while (*text != '\0' && (*text++ == c || c == '.'));
+    return 0;
+}
+
+int match_here(char *regexp, char *text) {
+    if (regexp[0] == '\0')
+        return 1;
+    if (regexp[1] == '*')
+        return match_star(regexp[0], regexp + 2, text);
+    if (regexp[0] == '$' && regexp[1] == '\0')
+        return *text == '\0' || *text == '\n'; // End of line check
+    if (*text != '\0' && (regexp[0] == '.' || regexp[0] == *text))
+        return match_here(regexp + 1, text + 1);
+    return 0;
+}
+
+int regex_match(char *regexp, char *text) {
+    if (regexp[0] == '^')
+        return match_here(regexp + 1, text);
+    do {
+        if (match_here(regexp, text)) return 1;
+    } while (*text++ != '\0');
+    return 0;
 }
 
 void grep(char *argument) {
     if (argument == 0 || argument[0] == '\0') {
-        puts_user("grep: missing operand\n", 0x0C);
+        puts_user("grep: missing pattern operand\n", 0x0C);
         return;
     }
 
@@ -856,20 +1023,26 @@ void grep(char *argument) {
     // 1. Resolve File
     uint32_t parent_inode;
     char filename[32];
+    memset(filename, 0, 32);
+
     int slash_idx = find_last_slash(filepath);
+    char dir_path[256];
 
     if (slash_idx == -1) {
         parent_inode = current_inode;
         strncpy(filename, filepath, 31);
-    } else if (slash_idx == 0) {
-        parent_inode = 2;
-        strncpy(filename, filepath + 1, 31);
+        dir_path[0] = '.'; dir_path[1] = '\0';
     } else {
-        char temp_path[256];
-        strncpy(temp_path, filepath, slash_idx);
-        parent_inode = resolve_path(temp_path);
+        if (slash_idx == 0) {
+            dir_path[0] = '/'; dir_path[1] = '\0';
+        } else {
+            strncpy(dir_path, filepath, slash_idx);
+            dir_path[slash_idx] = '\0';
+        }
+        parent_inode = resolve_path(dir_path);
         strncpy(filename, filepath + slash_idx + 1, 31);
     }
+    filename[31] = '\0';
 
     if (parent_inode == 0) {
         puts_user("grep: path not found\n", 0x0C);
@@ -877,7 +1050,8 @@ void grep(char *argument) {
     }
 
     // 2. Read File Content
-    uint8_t buffer[4096];
+    // Buffer agak besar untuk menampung teks file
+    uint8_t buffer[4096]; 
     memset(buffer, 0, 4096);
 
     struct EXT2DriverRequest req = {
@@ -890,52 +1064,60 @@ void grep(char *argument) {
     };
 
     int ret;
-    syscall(0, (uint32_t)&req, (uint32_t)&ret, 0);
+    syscall(0, (uint32_t)&req, (uint32_t)&ret, 0); // Syscall Read
 
     if (ret != 0) {
-        puts_user("grep: error reading file\n", 0x0C);
+        puts_user("grep: error reading file or file not found\n", 0x0C);
         return;
     }
 
-    // 3. Search for pattern
-    // Simple substring search implementation
+    // 3. Process Line by Line
     char *content = (char*)buffer;
-    int content_len = strlen(content); // assumes text file
-    int pattern_len = strlen(pattern);
+    char *line_start = content;
     bool found_any = false;
 
-    // Split content by lines (simple loop)
-    char *line_start = content;
-    for (int i = 0; i <= content_len; i++) {
-        if (content[i] == '\n' || content[i] == '\0') {
-            int line_len = &content[i] - line_start;
-            
-            // Check if pattern exists in this line
-            bool match = false;
-            for (int j = 0; j <= line_len - pattern_len; j++) {
-                if (memcmp(line_start + j, pattern, pattern_len) == 0) {
-                    match = true;
-                    break;
-                }
-            }
+    // Pastikan konten null-terminated agar aman
+    buffer[4095] = '\0'; 
 
-            if (match) {
-                // Print the matching line
-                char line_buf[256];
-                int print_len = (line_len < 255) ? line_len : 255;
-                memcpy(line_buf, line_start, print_len);
-                line_buf[print_len] = '\0';
-                
-                puts_user(line_buf, 0x0F);
-                puts_user("\n", 0x0F);
-                found_any = true;
-            }
-
-            line_start = &content[i+1];
+    while (*line_start != '\0') {
+        // Cari akhir baris (\n atau \0)
+        char *line_end = line_start;
+        while (*line_end != '\n' && *line_end != '\0') {
+            line_end++;
         }
+
+        // Simpan karakter asli di akhir baris untuk dipulihkan nanti (jika perlu)
+        char original_char = *line_end;
+        *line_end = '\0'; // Potong baris untuk pemrosesan string
+
+        // --- MATCHING LOGIC ---
+        // Pilih salah satu: regex_match (Bonus) atau strstr (Standard)
+        
+        // Versi Regex (Bonus):
+        if (regex_match(pattern, line_start)) {
+             puts_user(line_start, 0x0F); // Print baris
+             puts_user("\n", 0x0F);
+             found_any = true;
+        }
+
+        /* // Versi Standard (tanpa Regex, uncomment jika ingin yang simple):
+        if (strstr(line_start, pattern) != 0) {
+            puts_user(line_start, 0x0F);
+            puts_user("\n", 0x0F);
+            found_any = true;
+        }
+        */
+
+        // Kembalikan karakter asli (meskipun kita akan pindah pointer, good practice)
+        *line_end = original_char;
+
+        // Pindah ke baris berikutnya
+        if (original_char == '\0') break; // Akhir file
+        line_start = line_end + 1;
     }
 
     if (!found_any) {
-        // Silent if not found, standard UNIX behavior
+        // Silent (Standard UNIX behavior)
+        // atau puts_user("grep: pattern not found\n", 0x07);
     }
 }

@@ -40,10 +40,10 @@
 
 // Return code constant for process_create_user_process()
 #define PROCESS_CREATE_SUCCESS                   0
-#define PROCESS_CREATE_FAIL_MAX_PROCESS_EXCEEDED 1
-#define PROCESS_CREATE_FAIL_INVALID_ENTRYPOINT   2
-#define PROCESS_CREATE_FAIL_NOT_ENOUGH_MEMORY    3
-#define PROCESS_CREATE_FAIL_FS_READ_FAILURE      4
+#define PROCESS_CREATE_FAIL_MAX_PROCESS_EXCEEDED -1
+#define PROCESS_CREATE_FAIL_INVALID_ENTRYPOINT   -2
+#define PROCESS_CREATE_FAIL_NOT_ENOUGH_MEMORY    -3
+#define PROCESS_CREATE_FAIL_FS_READ_FAILURE      -4
 
 
 /**
@@ -55,7 +55,6 @@
  * @param page_directory_virtual_addr CPU register CR3, containing pointer to active page directory
  */
 struct Context {
-    // TODO: Add important field here
     struct CPURegister cpu;
     uint32_t eip;
     uint32_t cs;
@@ -66,11 +65,19 @@ struct Context {
 };
 
 typedef enum PROCESS_STATE {
-    // TODO: Add process states
     PROCESS_READY,
     PROCESS_RUNNING,
-    PROCESS_TERMINATED
+    PROCESS_TERMINATED,
+    PROCESS_BLOCKED
 } PROCESS_STATE;
+
+
+struct ProcessMetadata {
+    uint32_t pid;
+    enum PROCESS_STATE state;
+    char name[64];
+    uint32_t wait_pid_dependency;
+};
 
 /**
  * Structure data containing information about a process
@@ -80,11 +87,7 @@ typedef enum PROCESS_STATE {
  * @param memory   Memory used for the process
  */
 struct ProcessControlBlock {
-    struct {
-        uint32_t pid;
-        enum PROCESS_STATE state;
-        char name[10];
-    } metadata;
+    struct ProcessMetadata metadata;
 
     struct Context context;
 
@@ -100,6 +103,8 @@ struct ProcessManagerState {
     bool _process_used[PROCESS_COUNT_MAX];
     uint32_t active_process_count;
 };
+
+extern struct ProcessManagerState process_manager_state;
 
 /**
  * Get currently running process PCB pointer
@@ -126,10 +131,16 @@ int32_t process_create_user_process(struct EXT2DriverRequest request);
  */
 bool process_destroy(uint32_t pid);
 
-uint32_t process_list_get_inactive_index();
+int32_t process_list_get_inactive_index();
 
 uint32_t process_generate_new_pid();
 
 uint32_t ceil_div(uint32_t a, uint32_t b);
+
+void process_exit(int status);
+
+int32_t process_list_info(struct ProcessMetadata* buf, int max_count);
+
+void process_wait(uint32_t target_pid);
 
 #endif

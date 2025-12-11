@@ -4,7 +4,10 @@
 #include "header/cpu/gdt.h"
 #include "header/text/framebuffer.h"
 #include "header/filesystem/ext2.h"
-#include "header/text/kprintf.h"
+#include "header/scheduler/scheduler.h"
+#include "header/stdlib/string.h"
+#include "header/user/cursor.h"
+#include "header/driver/cmos.h"
 
 struct TSSEntry _interrupt_tss_entry = {
     .ss0  = GDT_KERNEL_DATA_SEGMENT_SELECTOR,
@@ -56,23 +59,35 @@ void activate_keyboard_interrupt(void) {
     out(PIC1_DATA, in(PIC1_DATA) & ~(1 << IRQ_KEYBOARD));
 }
 
+void activate_timer_interrupt(void) {
+    __asm__ volatile("cli");
+    // Setup how often PIT fire
+    uint32_t pit_timer_counter_to_fire = PIT_TIMER_COUNTER;
+    out(PIT_COMMAND_REGISTER_PIO, PIT_COMMAND_VALUE);
+    out(PIT_CHANNEL_0_DATA_PIO, (uint8_t) (pit_timer_counter_to_fire & 0xFF));
+    out(PIT_CHANNEL_0_DATA_PIO, (uint8_t) ((pit_timer_counter_to_fire >> 8) & 0xFF));
+
+    // Activate the interrupt
+    out(PIC1_DATA, in(PIC1_DATA) & ~(1 << IRQ_TIMER));
+}
+
 void syscall(struct InterruptFrame frame) {
     switch (frame.cpu.general.eax) {
         // read
         case 0:
-            *((int8_t*) frame.cpu.general.ecx) = read(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            *((int32_t*) frame.cpu.general.ecx) = read(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
             break;
         // read directory
         case 1:
-            *((int8_t*) frame.cpu.general.ecx) = read_directory((struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            *((int32_t*) frame.cpu.general.ecx) = read_directory((struct EXT2DriverRequest*) frame.cpu.general.ebx);
             break;
         // write
         case 2:
-            *((int8_t*) frame.cpu.general.ecx) = write((struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            *((int32_t*) frame.cpu.general.ecx) = write((struct EXT2DriverRequest*) frame.cpu.general.ebx);
             break;
         // delete
         case 3:
-            *((int8_t*) frame.cpu.general.ecx) = delete(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
+            *((int32_t*) frame.cpu.general.ecx) = delete(*(struct EXT2DriverRequest*) frame.cpu.general.ebx);
             break;
         // getc    
         case 4:
@@ -80,15 +95,17 @@ void syscall(struct InterruptFrame frame) {
             break;
         // putc
         case 5:
-            putc((char) frame.cpu.general.ebx, frame.cpu.general.ecx);
+            CursorPosition pos;
+            pos.packed = (uint16_t) frame.cpu.general.edx;
+            uint8_t fg = (uint8_t)(frame.cpu.general.ecx & 0xFF);
+            uint8_t bg = (uint8_t)((frame.cpu.general.ecx >> 8) & 0xFF);
+            framebuffer_write(pos.parts.row, pos.parts.col, (char)frame.cpu.general.ebx, fg, bg);
             break;
-        // puts
+        // set cursor
         case 6:
-            puts(
-                (char*) frame.cpu.general.ebx, 
-                frame.cpu.general.ecx, 
-                frame.cpu.general.edx
-            );
+            CursorPosition cursor_pos;
+            cursor_pos.packed = (uint16_t) frame.cpu.general.edx;
+            framebuffer_set_cursor(cursor_pos.parts.row, cursor_pos.parts.col);
             break;
         // start keyboard
         case 7: 
@@ -98,6 +115,57 @@ void syscall(struct InterruptFrame frame) {
         case 9:
             framebuffer_clear();
             break;
+        // exit
+        case 10:
+            process_exit((int) frame.cpu.general.ebx);
+            break;
+        // exec
+        case 11:
+            char *filename = (char *) frame.cpu.general.ebx;
+            struct EXT2DriverRequest exec_request = {
+                .name = filename,
+                .name_len = strlen(filename),
+                .parent_inode = frame.cpu.general.ecx, 
+                .buf = (void*) 0,                       
+                .buffer_size = 0x100000               
+            };
+
+            int32_t ret = process_create_user_process(exec_request);
+
+            *((int32_t*) frame.cpu.general.edx) = ret;
+            break;
+        // kill
+        case 12:
+            uint32_t pid_to_kill = frame.cpu.general.ebx;
+            
+            bool success = process_destroy(pid_to_kill);
+            
+            *((int32_t*) frame.cpu.general.ecx) = success ? 0 : -1;
+
+            break;
+        // ps
+        case 13:
+            int32_t process_count = process_list_info(
+                (struct ProcessMetadata*) frame.cpu.general.ebx,
+                frame.cpu.general.ecx
+            );
+            
+            *((int32_t*) frame.cpu.general.edx) = process_count;
+            break;
+        // get time
+        case 14:
+            read_rtc((struct Time*) frame.cpu.general.ebx);
+            break;
+        case 15:
+            uint32_t pid_to_wait = frame.cpu.general.ebx;
+            process_wait(pid_to_wait);
+            break;
+        case 16:
+            *((int32_t*) frame.cpu.general.edx) = mv_kernel(
+                (struct EXT2DriverRequest*) frame.cpu.general.ebx, 
+                (struct EXT2DriverRequest*) frame.cpu.general.ecx
+            );
+            break;
     }
 }
 
@@ -105,9 +173,10 @@ void syscall(struct InterruptFrame frame) {
 void main_interrupt_handler(struct InterruptFrame frame) {
     switch (frame.int_number) {
         case PAGE_FAULT:
-            kprintf("Page fault handler reached\n");
-            kprintf("Error code: %d\n", frame.int_stack.error_code);
             __asm__("hlt");
+            break;
+        case PIC1_OFFSET + IRQ_TIMER:
+            timer_isr(frame);
             break;
         case PIC1_OFFSET + IRQ_KEYBOARD:
             keyboard_isr();
@@ -116,7 +185,6 @@ void main_interrupt_handler(struct InterruptFrame frame) {
             syscall(frame);
             break;
         default:
-            kprintf("Interrupt number: %d\n", frame.int_number);
             break;
     }
 }

@@ -1,7 +1,6 @@
 #ifndef TEST_PAGING_H
 #define TEST_PAGING_H
 
-#include <stdlib.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include "paging.h"

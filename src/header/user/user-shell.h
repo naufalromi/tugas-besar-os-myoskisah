@@ -2,7 +2,6 @@
 #define _SHELL_H
 
 #include <stdint.h>
-#include "header/filesystem/ext2.h"
 
 #define BLOCK_COUNT 16
 
@@ -28,13 +27,11 @@
 extern char cwd[256];
 extern uint32_t current_inode;
 
-void syscall(uint32_t eax, uint32_t ebx, uint32_t ecx, uint32_t edx);
-
 void putc_user(char c, uint8_t color);
 
-void puts_user(char* c, uint8_t color);
+void puts_user(char *str, uint8_t color);
 
-char getc();
+int is_command(char *input, char *cmd_str);
 
 void run_command(char command[]);
 
