@@ -103,14 +103,14 @@ void find_recursive(uint32_t start_inode, char *name_to_find, char *current_path
         file_name[entry->name_len] = '\0';
 
         // Skip "." and ".." to avoid infinite loop
-        if (strcmp(file_name, ".") == 0 || strcmp(file_name, "..") == 0) {
+        if ((memcmp(file_name, ".", 1) == 0 && file_name[1] == '\0') || (memcmp(file_name, "..", 2) == 0 && file_name[2] == '\0')) {
             offset += entry->rec_len;
             entry = (struct EXT2DirectoryEntry *) ((uint32_t)buffer + offset);
             continue;
         }
 
         // 1. Check for Match
-        if (strcmp(file_name, name_to_find) == 0) {
+        if (strlen(file_name) == strlen(name_to_find) && memcmp(file_name, name_to_find, strlen(name_to_find)) == 0) {
             puts_user(current_path, 0x0F);
             if (current_path[strlen(current_path) - 1] != '/') puts_user("/", 0x0F);
             puts_user(file_name, (entry->file_type == 2) ? 0x09 : 0x0F);
@@ -121,14 +121,18 @@ void find_recursive(uint32_t start_inode, char *name_to_find, char *current_path
         // 2. Recurse into Sub-directories
         if (entry->file_type == 2) {
             char next_path[256];
-            int current_path_len = strlen(current_path);
 
             // Construct next_path: current_path + "/" + file_name
             strncpy(next_path, current_path, 256);
-            if (current_path_len > 1 || current_path[0] != '/') {
-                strcat(next_path, "/");
+            int next_len = strlen(next_path);
+            if (next_len > 0 && next_path[next_len - 1] != '/' && next_len < 255) {
+                next_path[next_len] = '/';
+                next_path[next_len + 1] = '\0';
+                next_len++;
             }
-            strcat(next_path, file_name);
+            if (next_len + strlen(file_name) < 256) {
+                strncpy(next_path + next_len, file_name, 256 - next_len);
+            }
 
             // Recursive Call
             find_recursive(entry->inode, name_to_find, next_path);
@@ -975,36 +979,6 @@ void mv(char *argument) {
     }
 }
 
-int match_here(char *regexp, char *text);
-
-int match_star(int c, char *regexp, char *text) {
-    do {
-        if (match_here(regexp, text)) return 1;
-    } while (*text != '\0' && (*text++ == c || c == '.'));
-    return 0;
-}
-
-int match_here(char *regexp, char *text) {
-    if (regexp[0] == '\0')
-        return 1;
-    if (regexp[1] == '*')
-        return match_star(regexp[0], regexp + 2, text);
-    if (regexp[0] == '$' && regexp[1] == '\0')
-        return *text == '\0' || *text == '\n'; // End of line check
-    if (*text != '\0' && (regexp[0] == '.' || regexp[0] == *text))
-        return match_here(regexp + 1, text + 1);
-    return 0;
-}
-
-int regex_match(char *regexp, char *text) {
-    if (regexp[0] == '^')
-        return match_here(regexp + 1, text);
-    do {
-        if (match_here(regexp, text)) return 1;
-    } while (*text++ != '\0');
-    return 0;
-}
-
 void grep(char *argument) {
     if (argument == 0 || argument[0] == '\0') {
         puts_user("grep: missing pattern operand\n", 0x0C);
@@ -1091,22 +1065,23 @@ void grep(char *argument) {
         *line_end = '\0'; // Potong baris untuk pemrosesan string
 
         // --- MATCHING LOGIC ---
-        // Pilih salah satu: regex_match (Bonus) atau strstr (Standard)
+        // Simple substring search using memcmp
+        int pattern_len = strlen(pattern);
+        int line_len = strlen(line_start);
+        bool match = false;
         
-        // Versi Regex (Bonus):
-        if (regex_match(pattern, line_start)) {
-             puts_user(line_start, 0x0F); // Print baris
-             puts_user("\n", 0x0F);
-             found_any = true;
+        for (int i = 0; i <= line_len - pattern_len; i++) {
+            if (memcmp(line_start + i, pattern, pattern_len) == 0) {
+                match = true;
+                break;
+            }
         }
-
-        /* // Versi Standard (tanpa Regex, uncomment jika ingin yang simple):
-        if (strstr(line_start, pattern) != 0) {
+        
+        if (match) {
             puts_user(line_start, 0x0F);
             puts_user("\n", 0x0F);
             found_any = true;
         }
-        */
 
         // Kembalikan karakter asli (meskipun kita akan pindah pointer, good practice)
         *line_end = original_char;

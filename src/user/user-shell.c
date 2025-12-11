@@ -202,9 +202,9 @@ int main(void) {
     // TAB autocomplete state
     char* commands[] = {
         "cd", "ls", "mkdir", "cat", "cp", "rm", 
-        "echo", "clear", "exit", "exec", "kill", "ps", "clock"
+        "mv","find","grep","echo", "clear", "exit", "exec", "kill", "ps", "clock"
     };
-    int num_commands = 13;
+    int num_commands = 16;
     
     // Sublist of matching commands/files for current TAB session
     char* matching_commands[20];
