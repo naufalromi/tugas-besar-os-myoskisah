@@ -72,6 +72,18 @@ void activate_timer_interrupt(void) {
 }
 
 void syscall(struct InterruptFrame frame) {
+    struct ProcessControlBlock *current = process_get_current_running_pcb_pointer();
+    struct Context ctx = {
+        .cpu = frame.cpu,
+        .eip = frame.int_stack.eip,
+        .cs  = frame.int_stack.cs,
+        .eflags = frame.int_stack.eflags,
+        .esp = frame.cpu.stack.esp, 
+        .ss  = 0x20 | 0x3, 
+        .page_directory_virtual_addr = paging_get_current_page_directory_addr()
+    };
+    scheduler_save_context_to_current_running_pcb(ctx);
+
     switch (frame.cpu.general.eax) {
         // read
         case 0:
@@ -156,9 +168,13 @@ void syscall(struct InterruptFrame frame) {
         case 14:
             read_rtc((struct Time*) frame.cpu.general.ebx);
             break;
+        // wait
         case 15:
             uint32_t pid_to_wait = frame.cpu.general.ebx;
             process_wait(pid_to_wait);
+            if (current->metadata.state != PROCESS_RUNNING) {
+            scheduler_switch_to_next_process();
+            }
             break;
         case 16:
             *((int32_t*) frame.cpu.general.edx) = mv_kernel(

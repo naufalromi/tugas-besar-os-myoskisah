@@ -246,15 +246,7 @@ int32_t process_list_info(struct ProcessMetadata* buf, int max_count) {
 }
 
 void process_wait(uint32_t target_pid) {
-    // 1. Get the current process (The Shell)
     struct ProcessControlBlock *current = process_get_current_running_pcb_pointer();
-
-    // 2. Mark it as BLOCKED
     current->metadata.state = PROCESS_BLOCKED;
-
-    // 3. Set the dependency
     current->metadata.wait_pid_dependency = target_pid;
-
-    // 4. Important: The Scheduler will swap this process out
-    // on the next Timer Interrupt because state != READY.
 }
