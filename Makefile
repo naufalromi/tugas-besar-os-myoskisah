@@ -111,7 +111,7 @@ user-clock:
 
 insert-clock: inserter user-clock
 	@echo Inserting clock into root directory...
-	@cd $(OUTPUT_FOLDER); ./inserter clock 2 $(DISK_NAME).bin
+	@cd $(OUTPUT_FOLDER); ./inserter clock 3 $(DISK_NAME).bin
 
 user-snake:
 	@$(ASM) $(AFLAGS) $(SOURCE_FOLDER)/user/crt0.s -o crt0.o
@@ -127,6 +127,6 @@ user-snake:
 
 insert-snake: inserter user-snake
 	@echo Inserting snake...
-	@cd $(OUTPUT_FOLDER); ./inserter snake 2 $(DISK_NAME).bin
+	@cd $(OUTPUT_FOLDER); ./inserter snake 3 $(DISK_NAME).bin
 
 user: disk insert-shell insert-clock insert-snake

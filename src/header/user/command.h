@@ -14,6 +14,8 @@ int find_last_slash(char* str);
 
 void split_args(char *input, char **arg1, char **arg2);
 
+void find_recursive(uint32_t start_inode, char *name_to_find, char *current_path);
+
 void cd(char *argument);
 
 void ls(char *argument);
@@ -31,5 +33,11 @@ int32_t exec(char* path);
 void kill(char* pid_str);
 
 void ps();
+
+void mv(char *argument);
+
+void find(char *argument);
+
+void grep(char *argument);
 
 #endif

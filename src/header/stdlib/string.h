@@ -71,4 +71,12 @@ uint32_t atoi(char* str);
 
 void itoa(uint32_t n, char *buf);
 
+int strcmp(const char *s1, const char *s2);
+
+char *strcat(char *dest, const char *src);
+
+char *strcpy(char *dest, const char *src);
+
+char *strstr(const char *haystack, const char *needle);
+
 #endif
