@@ -110,6 +110,21 @@ void run_command(char command[]){
         while (command[i] == ' ') i++;
         rm(&command[i]);
     } 
+    else if ((cmd_len = is_command(&command[i], "mv"))) {
+        i += cmd_len;
+        while (command[i] == ' ') i++;
+        mv(&command[i]);
+    }
+    else if ((cmd_len = is_command(&command[i], "find"))) {
+        i += cmd_len;
+        while (command[i] == ' ') i++;
+        find(&command[i]);
+    }
+    else if ((cmd_len = is_command(&command[i], "grep"))) {
+        i += cmd_len;
+        while (command[i] == ' ') i++;
+        grep(&command[i]);
+    }
     else if ((cmd_len = is_command(&command[i], "echo"))) {
         i += cmd_len;
         while (command[i] == ' ') i++;
@@ -147,7 +162,7 @@ void run_command(char command[]){
         ps();
     }
     else if ((cmd_len = is_command(&command[i], "clock"))) {
-        exec("clock");
+        exec("bin/clock");
     }
     else {
         puts_user("Unknown command: ", RED);

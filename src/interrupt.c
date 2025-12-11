@@ -160,6 +160,12 @@ void syscall(struct InterruptFrame frame) {
             uint32_t pid_to_wait = frame.cpu.general.ebx;
             process_wait(pid_to_wait);
             break;
+        case 16:
+            *((int32_t*) frame.cpu.general.edx) = mv_kernel(
+                (struct EXT2DriverRequest*) frame.cpu.general.ebx, 
+                (struct EXT2DriverRequest*) frame.cpu.general.ecx
+            );
+            break;
     }
 }
 
