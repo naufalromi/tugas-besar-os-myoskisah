@@ -354,6 +354,7 @@ void ls(char *argument){
     // or name="." to just dump content without searching.
     
     uint8_t buffer[0x800];
+    memset(&buffer, 0x0, sizeof(buffer));
     struct EXT2DriverRequest req = {
         .buf = buffer,
         .parent_inode = target_inode, 
@@ -370,7 +371,6 @@ void ls(char *argument){
         return;
     }
 
-    // 3. Print Loop (Same as before)
     struct EXT2DirectoryEntry *entry = (struct EXT2DirectoryEntry *) buffer;
     uint32_t offset = 0;
     
