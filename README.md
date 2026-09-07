@@ -15,6 +15,15 @@ root
 ├───bin
 ├───other
 ├───src
+│   ├───boot          # Entrypoint, linker script, dan konfigurasi GRUB
+│   ├───common        # Kode yang dipakai kernel dan user program
+│   ├───header        # Header publik
+│   ├───kernel        # CPU, driver, filesystem, memory, process, dan video
+│   ├───tools         # Host-side tools, termasuk inserter filesystem
+│   └───user
+│       ├───apps      # User program yang otomatis dibuild dan diinsert
+│       ├───runtime   # crt0 dan syscall wrapper
+│       └───shell     # Implementasi shell dan command
 ├───.gitignore
 ├───Makefile
 └───README.md
@@ -44,7 +53,20 @@ make clean
 make all
 make user
 ```
-Tekan `F5` pada direktori program dan terminal sistem operasi akan muncul
+
+Jalankan OS tanpa debugger:
+
+```
+make run
+```
+
+Untuk mode debugger, gunakan:
+
+```
+make run DEBUG=1
+```
+
+Menambahkan file C baru pada `src/user/apps/` akan membuat program tersebut otomatis dibuild dan diinsert oleh `make user`.
 
 ## Fitur yang Dibuat
 - Shell

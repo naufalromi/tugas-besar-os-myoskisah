@@ -1,8 +1,8 @@
-#include "../header/user/command.h"
-#include "../header/stdlib/string.h"
-#include "../header/process/process.h"
-#include "../header/user/sys-wrapper.h"
-#include "../header/driver/vga.h"
+#include "header/user/command.h"
+#include "header/stdlib/string.h"
+#include "header/process/process.h"
+#include "header/user/sys-wrapper.h"
+#include "header/driver/vga.h"
 
 int32_t exec(char* path) {
     int32_t retcode;
