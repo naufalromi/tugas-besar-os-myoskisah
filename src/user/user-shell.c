@@ -227,7 +227,18 @@ void run_command(char command[], int *check_invalid){
         ps();
     }
     else if ((cmd_len = is_command(&command[i], "clock"))) {
-        exec("bin/clock");
+        exec("/clock");
+    }
+    else if ((cmd_len = is_command(&command[i], "snake"))) {
+        int32_t child_pid = exec("/snake");
+
+        if (child_pid > 0) {
+            syscall(15, child_pid, 0, 0);
+            syscall(9, 0, 0, 0);
+            cursor_row = 0;
+            cursor_col = 0;
+            set_cursor(0, 0);
+        }
     }
     else if ((cmd_len = is_command(&command[i], "bad_apple"))) {
         i += cmd_len;
@@ -326,9 +337,9 @@ int main(void) {
     // TAB autocomplete state
     char* commands[] = {
         "cd", "ls", "mkdir", "cat", "cp", "rm", 
-        "mv","find","grep","echo", "clear", "exit", "exec", "kill", "ps", "clock", "bad_apple"
+        "mv","find","grep","echo", "clear", "exit", "exec", "kill", "ps", "clock", "snake", "bad_apple"
     };
-    int num_commands = 17;
+    int num_commands = 18;
     
     // Sublist of matching commands/files for current TAB session
     char* matching_commands[20];

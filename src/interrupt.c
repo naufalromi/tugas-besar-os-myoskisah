@@ -173,10 +173,14 @@ void syscall(struct InterruptFrame frame) {
                 (struct ProcessMetadata*) frame.cpu.general.ebx,
                 frame.cpu.general.ecx
             );
-            
+
             *((int32_t*) frame.cpu.general.edx) = process_count;
             break;
         }
+        // get current RTC time
+        case 14:
+            read_rtc((struct Time*) frame.cpu.general.ebx);
+            break;
         // wait
         case 15: {
             uint32_t pid_to_wait = frame.cpu.general.ebx;

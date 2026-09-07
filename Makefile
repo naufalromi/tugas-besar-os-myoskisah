@@ -17,10 +17,15 @@ CFLAGS        = $(DEBUG_CFLAG) $(WARNING_CFLAG) $(STRIP_CFLAG) -m32 -c -I$(SOURC
 AFLAGS        = -f elf32 -g -F dwarf
 LFLAGS        = -T $(SOURCE_FOLDER)/linker.ld -melf_i386
 
+QEMU_DEBUG_FLAGS =
+ifeq ($(DEBUG),1)
+QEMU_DEBUG_FLAGS += -s -S
+endif
+
 DISK_NAME      = storage
 
 run: all
-	@qemu-system-i386 -s -S -drive file=$(OUTPUT_FOLDER)/$(DISK_NAME).bin,format=raw,if=ide,index=0,media=disk -cdrom $(OUTPUT_FOLDER)/$(ISO_NAME).iso
+	@qemu-system-i386 $(QEMU_DEBUG_FLAGS) -drive file=$(OUTPUT_FOLDER)/$(DISK_NAME).bin,format=raw,if=ide,index=0,media=disk -cdrom $(OUTPUT_FOLDER)/$(ISO_NAME).iso
 
 all: build
 build: iso
@@ -110,7 +115,7 @@ user-clock:
 	@rm -f *.o
 
 insert-clock: inserter user-clock
-	@cd $(OUTPUT_FOLDER); ./inserter clock 3 $(DISK_NAME).bin
+	@cd $(OUTPUT_FOLDER); ./inserter clock 2 $(DISK_NAME).bin
 
 user-snake:
 	@$(ASM) $(AFLAGS) $(SOURCE_FOLDER)/user/crt0.s -o crt0.o
@@ -125,7 +130,7 @@ user-snake:
 	@rm -f *.o
 
 insert-snake: inserter user-snake
-	@cd $(OUTPUT_FOLDER); ./inserter snake 3 $(DISK_NAME).bin
+	@cd $(OUTPUT_FOLDER); ./inserter snake 2 $(DISK_NAME).bin
 
 user: disk insert-shell insert-clock insert-snake
 insert-bad-apple: inserter

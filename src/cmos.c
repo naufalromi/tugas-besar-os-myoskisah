@@ -14,7 +14,7 @@ unsigned char get_RTC_register(int reg) {
  
 void read_rtc(struct Time* current_time) {
       // local variable to ensure the validity and persistence of date and time gotten
-      uint32_t century;
+      uint32_t century = 0;
       uint32_t last_second;
       uint32_t last_minute;
       uint32_t last_hour;

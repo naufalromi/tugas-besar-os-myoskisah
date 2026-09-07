@@ -84,26 +84,6 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
         new_pcb->memory.virtual_addr_used[new_pcb->memory.page_frame_used_count++] = vaddr;
     }
     
-    // Additional memory pages for Bad Apple (32MB file buffer at 0x400000)
-    void* extra_pages[] = {
-        (void*)0x400000,   // 4MB
-        (void*)0x800000,   // 8MB
-        (void*)0xC00000,   // 12MB
-        (void*)0x1000000,  // 16MB
-        (void*)0x1400000,  // 20MB
-        (void*)0x1800000,  // 24MB
-        (void*)0x1C00000,  // 28MB
-        (void*)0x2000000   // 32MB
-    };
-    
-    for (uint32_t i = 0; i < sizeof(extra_pages) / sizeof(extra_pages[0]); i++) {
-        if (!paging_allocate_user_page_frame(new_pd, extra_pages[i])) {
-            retcode = PROCESS_CREATE_FAIL_NOT_ENOUGH_MEMORY;
-            goto cleanup_free_allocated_pages;
-        }
-        new_pcb->memory.virtual_addr_used[new_pcb->memory.page_frame_used_count++] = extra_pages[i];
-    }
-
     process_manager_state._process_used[p_index] = true;
     process_manager_state.active_process_count++;
 
